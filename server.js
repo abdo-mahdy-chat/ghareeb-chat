@@ -463,6 +463,18 @@ app.post('/api/admin/delete-message', requireAdmin, (req, res) => {
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
+/* نبضة حياة: أي اتصال مبيجاوبش على ping بيتهدّ فورًا، عشان الجلسات الميتة
+   (موبايل قفل الشاشة، شبكة قطعت) متفضلش محسوبة "متصل" أو واقفة في الطابور */
+const HEARTBEAT_MS = Number(process.env.HEARTBEAT_MS || 20000);
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.isAlive === false) { try { ws.terminate(); } catch (_) {} continue; }
+    ws.isAlive = false;
+    try { ws.ping(); } catch (_) {}
+  }
+}, HEARTBEAT_MS);
+heartbeat.unref && heartbeat.unref();
+
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://localhost');
   const token = url.searchParams.get('token');
@@ -476,6 +488,8 @@ wss.on('connection', (ws, req) => {
     try { s.ws.close(); } catch (_) {}
   }
   s.ws = ws;
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
   send(ws, { type: 'ready', state: stateOf(s), sessionId: s.id, online: onlineCount() });
   broadcastOnline();
 
