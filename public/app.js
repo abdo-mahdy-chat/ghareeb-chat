@@ -60,7 +60,10 @@ function applyNav(st) {
 
 function show(name) {
   $$('.screen').forEach(s => s.classList.toggle('active', s.id === 'screen-' + name));
-  if (name === 'home') { try { loadChats(); } catch (_) {} }
+  if (name === 'home') {
+    try { loadChats(); } catch (_) {}
+    if (homeScroll) { const y = homeScroll; homeScroll = 0; setTimeout(() => window.scrollTo(0, y), 60); }
+  }
   if (navQuiet) return;
   if (name === 'queue') { history.replaceState({ v: 'queue', m: null }, ''); return; }
   if (!history.state || history.state.v !== name || history.state.m) {
@@ -904,6 +907,7 @@ async function loadChats() {
 }
 
 async function openThread(partner, name) {
+  homeScroll = window.scrollY || 0;
   threadPartner = partner;
   $('#threadName').textContent = name || 'محادثة';
   $('#threadMessages').innerHTML = '';
@@ -1259,7 +1263,10 @@ async function loadCommunities() {
 
 const commCache = {};
 
+let homeScroll = 0;
+
 async function openCommunity(id, name) {
+  homeScroll = window.scrollY || 0;
   currentCommunity = id;
   name = name || (commCache[id] || {}).name || 'مجتمع';
   fetch('/api/communities/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, id }) }).catch(() => {});

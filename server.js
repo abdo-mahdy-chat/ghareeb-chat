@@ -1262,6 +1262,8 @@ function handle(s, m) {
             sid: r.sid,
             name: r.username || 'غريب',
             text: r.body,
+            image: r.image || null,
+            audio: r.audio || null,
             ts: new Date(r.created_at).getTime(),
             ...(r.reply_name ? { replyName: r.reply_name, replyText: r.reply_text || '' } : {})
           }));
@@ -1297,7 +1299,7 @@ function handle(s, m) {
       const entry = { id: crypto.randomBytes(4).toString('hex'), sid: s.id, name, text, image, audio, ts: now, ...(reply || {}) };
       bucket.msgs.push(entry);
       if (bucket.msgs.length > 200) bucket.msgs.shift();
-      db.addCommunityMessage(id, s.id, name, text, reply ? m.replyTo : null, reply ? reply.replyName : null, reply ? reply.replyText : null);
+      db.addCommunityMessage(id, s.id, name, text, reply ? m.replyTo : null, reply ? reply.replyName : null, reply ? reply.replyText : null, image, audio);
       for (const memberId of bucket.members) {
         const u = sessions.get(memberId);
         if (u && u.ws && u.community === id) send(u.ws, { type: 'communityMsg', ...entry, mine: u.id === s.id });

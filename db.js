@@ -81,6 +81,12 @@ async function migrate() {
       body text,
       created_at timestamptz not null default now()
     );
+    create table if not exists blocks(
+      sid text not null,
+      target text not null,
+      created_at timestamptz not null default now(),
+      primary key (sid, target)
+    );
     create table if not exists media(
       id text primary key,
       mime text not null,
@@ -125,7 +131,9 @@ async function migrate() {
     await pool.query(ddl);
     await pool.query(`alter table community_messages add column if not exists reply_to text;
       alter table community_messages add column if not exists reply_name text;
-      alter table community_messages add column if not exists reply_text text;`).catch(() => {});
+      alter table community_messages add column if not exists reply_text text;
+      alter table community_messages add column if not exists image text;
+      alter table community_messages add column if not exists audio text;`).catch(() => {});
     await pool.query(`insert into communities(id, name, description, icon) values
       ('football','كرة القدم','ماتشات، تحليلات، وأخبار الكورة','⚽'),
       ('tech','التكنولوجيا','موبايلات، برمجة، وذكاء اصطناعي','💻'),
@@ -159,6 +167,19 @@ function trackMatch(a, b, kind) { q('insert into matches(sid_a, sid_b, kind) val
 function trackMessage(from, to, room, body) {
   q('insert into chat_messages(sid_from, sid_to, room, body) values ($1,$2,$3,$4)', [from, to, room, String(body).slice(0, 1000)]);
 }
+async function addBlock(sid, target) {
+  return q('insert into blocks(sid, target) values ($1,$2) on conflict do nothing', [sid, target]);
+}
+
+async function listBlocks(sid) {
+  const r = await q('select target from blocks where sid = $1', [sid]);
+  return r ? r.rows.map(x => x.target) : [];
+}
+
+async function addReport(by, target, reason) {
+  return q('insert into reports(by_sid, target_sid, reason) values ($1,$2,$3)', [by, target, String(reason || '').slice(0, 120)]);
+}
+
 async function saveMedia(id, mime, buf) {
   const r = await q('insert into media(id, mime, bytes, size) values ($1,$2,$3,$4)', [id, mime, buf, buf.length]);
   return Boolean(r);
@@ -247,14 +268,14 @@ async function joinCommunity(id, sid) {
 async function leaveCommunity(id, sid) {
   await q('delete from community_members where community=$1 and sid=$2', [id, sid]);
 }
-async function addCommunityMessage(id, sid, username, body, replyTo, replyName, replyText) {
-  const r = await q(`insert into community_messages(community, sid, username, body, reply_to, reply_name, reply_text)
-                     values ($1,$2,$3,$4,$5,$6,$7) returning id, created_at`,
-    [id, sid, username, body, replyTo || null, replyName || null, replyText || null]);
+async function addCommunityMessage(id, sid, username, body, replyTo, replyName, replyText, image, audio) {
+  const r = await q(`insert into community_messages(community, sid, username, body, reply_to, reply_name, reply_text, image, audio)
+                     values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id, created_at`,
+    [id, sid, username, body, replyTo || null, replyName || null, replyText || null, image || null, audio || null]);
   return r ? r.rows[0] : null;
 }
 async function communityMessages(id, limit) {
-  const r = await q(`select id, sid, username, body, reply_to, reply_name, reply_text, created_at
+  const r = await q(`select id, sid, username, body, reply_to, reply_name, reply_text, image, audio, created_at
                      from community_messages where community=$1 order by id desc limit $2`, [id, limit || 50]);
   return r ? r.rows.reverse() : null;
 }
@@ -320,6 +341,6 @@ async function removePushSub(endpoint) {
   return q('delete from push_subs where endpoint = $1', [endpoint]);
 }
 
-module.exports = { saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+module.exports = { addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, isReady: () => ok };
