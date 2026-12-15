@@ -554,6 +554,16 @@ $('#commForm').addEventListener('submit', e => {
   input.value = '';
 });
 
+function paintMeAvatar(profile) {
+  const el = $('#btnProfileTop');
+  if (!el) return;
+  const name = profile && profile.username ? profile.username.trim() : '';
+  el.textContent = (profile && profile.avatar) || (name ? name[0] : 'أ');
+  el.title = name ? 'ملفي: ' + name : 'ملفي الشخصي';
+}
+
+$('#btnProfileTop').onclick = () => $('#btnProfile').click();
+
 $('#btnProfile').onclick = async () => {
   openModal('#modal-profile');
   try {
@@ -565,6 +575,7 @@ $('#btnProfile').onclick = async () => {
     $('#pfBio').value = p.bio || '';
     $('#pfInterests').value = p.interests || '';
     $('#pfPrivacy').value = p.privacy || 'public';
+    paintMeAvatar(p);
   } catch (_) {}
 };
 
@@ -582,6 +593,7 @@ $('#pfSave').onclick = async () => {
     const d = await r.json();
     if (!r.ok) { toast(d.text || 'مش عارف أحفظ الملف'); return; }
     closeModals();
+    paintMeAvatar(d.profile || body);
     toast('الملف اتحفظ');
   } catch (_) { toast('مش عارف أحفظ الملف دلوقتي'); }
 };
@@ -624,6 +636,13 @@ async function loadStats() {
 }
 loadStats();
 loadCommunities();
+(async () => {
+  try {
+    const r = await fetch('/api/profile?token=' + encodeURIComponent(token));
+    const d = await r.json();
+    paintMeAvatar(d.profile);
+  } catch (_) {}
+})();
 setInterval(loadStats, 15000);
 
 boot();

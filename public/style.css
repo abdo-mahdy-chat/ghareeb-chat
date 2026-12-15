@@ -266,3 +266,10 @@ body:fullscreen #app{max-width:none}
 .comm-info p{margin:2px 0 0;font-size:13px;color:var(--dim);line-height:1.45}
 .comm-meta{font-size:12px;color:var(--dim);margin-top:2px}
 .comm-card .btn{padding:9px 14px;font-size:14px;border-radius:12px;flex:none}
+
+.me-btn{
+  width:32px;height:32px;border-radius:50%;border:1px solid var(--line);
+  background:var(--card2);color:var(--txt);font-family:inherit;font-size:15px;
+  display:grid;place-items:center;cursor:pointer;margin-inline-start:8px;padding:0;
+}
+.me-btn:active{border-color:var(--acc)}
