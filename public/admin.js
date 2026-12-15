@@ -334,4 +334,5 @@ $('#btnLogout').onclick = async () => {
 
 initSound();
 initPush();
+if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); }
 initPush();

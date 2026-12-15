@@ -28,3 +28,9 @@ self.addEventListener('notificationclick', (event) => {
     })
   );
 });
+
+/* لازم fetch handler بسيط عشان كروم يعتبر الموقع قابل للتثبيت */
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+  event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));
+});

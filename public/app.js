@@ -739,3 +739,10 @@ loadCommunities();
 setInterval(loadStats, 15000);
 
 boot();
+
+/* تسجيل service worker عشان الموقع يبقى قابل للتثبيت والإشعارات */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
