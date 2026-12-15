@@ -429,6 +429,7 @@ app.post('/api/session', (req, res) => {
   let created = false;
   if (!s) { s = createSession(countryFromReq(req), invite); created = true; }
   const isTest = Boolean((req.body && req.body.test) || req.query.test || req.headers['x-ghareeb-test']);
+  const fromAdminBrowser = Boolean(adminToken(req));   // متصفح صاحب الموقع: بيتعدّ بس مش بيبعت تنبيه
   // جلسات الاختبار بس هي اللي بتتستبعد. فتح لوحة الإدارة في نفس المتصفح مينفعش يخفّي صاحب الموقع من العدادات.
   if (isTest) { s.internal = true; s.testFlag = true; }
   else if (!s.testFlag) s.internal = false;
@@ -436,11 +437,13 @@ app.post('/api/session', (req, res) => {
     counters.visitors += 1;
     lastVisitorAt = Date.now();
     recentVisitors.push({ at: lastVisitorAt, country: s.country || '??', short: s.id.slice(0, 6) });
-    pushToAdmins({
-      title: 'زائر جديد دخل الموقع',
-      body: `زائر جديد دخل الآن (${s.country || '??'})`,
-      url: '/admin'
-    }).catch(() => {});
+    if (!fromAdminBrowser) {
+      pushToAdmins({
+        title: 'زائر جديد دخل الموقع',
+        body: `زائر جديد دخل الآن (${s.country || '??'})`,
+        url: '/admin'
+      }).catch(() => {});
+    }
     while (recentVisitors.length > 100) recentVisitors.shift();
     db.trackVisitor(s.id, s.country);
   }
