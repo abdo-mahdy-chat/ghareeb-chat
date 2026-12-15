@@ -859,7 +859,7 @@ function voiceUi() {
     btn.classList.add('hidden');
     mute.classList.remove('hidden');
     leave.classList.remove('hidden');
-    mute.textContent = voice.muted ? '🔇 شغّل المايك' : '🎤 كتم';
+    mute.textContent = voice.muted ? 'شغّل المايك' : 'اقفل المايك';
     const isHost = Boolean(voice.host && mySid && voice.host === mySid);
     if (req) {
       if (voice.muted && !isHost) req.classList.remove('hidden');
@@ -871,6 +871,8 @@ function voiceUi() {
       else closeBtn.classList.add('hidden');
     }
     stateEl.textContent = voice.muted ? 'بتسمع بس — اطلب تتكلم' : 'مايكك شغال';
+    const hint2 = $('#voiceHint');
+    if (hint2) hint2.style.display = 'none';
   } else {
     btn.classList.remove('hidden');
     mute.classList.add('hidden');
@@ -879,7 +881,9 @@ function voiceUi() {
     const cb = $('#btnVoiceClose');
     if (cb) cb.classList.add('hidden');
     const n = (voice.members || []).length;
-    btn.textContent = n ? '🎙 ادخل الصوت (' + n + ')' : '🎙 ادخل الصوت';
+    const hint = $('#voiceHint');
+    if (hint) hint.style.display = 'block';
+    btn.textContent = n ? '🎤 انضم للكلام (' + n + ')' : '🎙 اتكلم مع الناس';
     stateEl.textContent = n ? 'فيه ناس في الصوت دلوقتي' : '';
   }
 }
