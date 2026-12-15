@@ -279,6 +279,7 @@ function send(ws, obj) {
 /* --------------------------------------------------------------- matching */
 function compatible(a, b, relax) {
   if (!a || !b) return false;
+  if (a.internal || b.internal) return false;   // الجلسات المخفية مبتتطابقش مع حد
   if (a.blocked.has(b.id) || b.blocked.has(a.id)) return false;
   if (relax) return true;   // استنى كتير ومفيش حد مناسب: بنطابق مع أي حد بدل ما يفضل واقف
   // فلتر النوع بيستبعد بس لو الطرف التاني محدّد نوعه فعلاً ومختلف.
@@ -429,10 +430,21 @@ app.post('/api/session', (req, res) => {
   let created = false;
   if (!s) { s = createSession(countryFromReq(req), invite); created = true; }
   const isTest = Boolean((req.body && req.body.test) || req.query.test || req.headers['x-ghareeb-test']);
-  const fromAdminBrowser = Boolean(adminToken(req));   // متصفح صاحب الموقع: بيتعدّ بس مش بيبعت تنبيه
+  const fromAdminBrowser = Boolean(adminToken(req));
+  const agentFlag = Boolean(req.headers['x-ghareeb-agent'] || req.query.agent);
+  // وضع صاحب الموقع: ?owner=1 أو كوكي gh_owner=1 → الجلسة تتحسب زائر عادي (عبده لما يحب يختبر بنفسه)
+  const ownerCookie = /(?:^|;\s*)gh_owner=1/.test(req.headers.cookie || '');
+  const ownerMode = Boolean((req.body && req.body.owner) || req.query.owner || ownerCookie);
+  if (req.query.owner) {
+    const secure = req.secure || (req.headers['x-forwarded-proto'] || '').includes('https');
+    res.setHeader('Set-Cookie', `gh_owner=1; Path=/; SameSite=Lax; Max-Age=86400${secure ? '; Secure' : ''}`);
+  }
   // جلسات الاختبار بس هي اللي بتتستبعد. فتح لوحة الإدارة في نفس المتصفح مينفعش يخفّي صاحب الموقع من العدادات.
+  // الجلسات المخفية: اختبار صريح، أو أي جلسة جاية من متصفح الإدارة/أدوات الوكيل.
+  // مخفية تمامًا: مش في العدادات، مش في الطابور، ومستحيل تتطابق. ما عدا وضع صاحب الموقع (ownerMode).
   if (isTest) { s.internal = true; s.testFlag = true; }
-  else if (!s.testFlag) s.internal = false;
+  else if (agentFlag || (fromAdminBrowser && !ownerMode)) { s.internal = true; s.testFlag = false; }
+  else { s.internal = false; s.testFlag = false; }
   if (created && !s.internal) {
     counters.visitors += 1;
     lastVisitorAt = Date.now();
@@ -904,6 +916,10 @@ function handle(s, m) {
       // لو مش محدّد نوعه، الفلتر ملوش معنى: بنطابقه مع أي حد بدل ما نرفضه
       if (!s.gender) s.filter = 'any';
       if (!canAffordMatch(s)) {
+      }
+      if (s.internal) {
+        send(s.ws, { type: 'error', code: 'internal_session', text: 'جلسة إدارة/اختبار: مش بتدخل الطابور. افتح الموقع من متصفح عادي، أو استخدم ?owner=1 عشان تتحسب زائر عادي.' });
+        return;
       }
       dequeue(s.id);
       queue.push(s.id);
