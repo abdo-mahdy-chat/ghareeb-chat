@@ -283,6 +283,7 @@ function connect() {
 function onEvent(m) {
   switch (m.type) {
     case 'ready':
+      if (typeof m.online === 'number') { $('#onlineCount').textContent = m.online; $('#queueOnline').textContent = m.online; }
       state = m.state;
       renderState();
       if (typeof m.online === 'number') $('#onlineCount').textContent = m.online;
@@ -307,11 +308,14 @@ function onEvent(m) {
 
     case 'queued':
       show('queue');
-      if (typeof m.position === 'number') $('#queueWaiting').textContent = m.position;
+      if (typeof m.online === 'number') $('#queueOnline').textContent = m.online;
+      if (typeof m.waiting === 'number') $('#queueWaiting').textContent = m.waiting;
+      else if (typeof m.position === 'number') $('#queueWaiting').textContent = m.position;
       break;
 
     case 'queueCount':
       $('#queueWaiting').textContent = m.count;
+      if (typeof m.online === 'number') $('#queueOnline').textContent = m.online;
       break;
 
     case 'cancelled':

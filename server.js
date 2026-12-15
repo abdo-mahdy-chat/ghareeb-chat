@@ -212,7 +212,7 @@ function broadcastQueue() {
   const n = queue.length;
   for (const id of queue) {
     const s = sessions.get(id);
-    if (s) send(s.ws, { type: 'queueCount', count: n });
+    if (s) send(s.ws, { type: 'queueCount', count: n, online: onlineCount() });
   }
 }
 
@@ -368,7 +368,9 @@ app.post('/api/session', (req, res) => {
   let created = false;
   if (!s) { s = createSession(countryFromReq(req), invite); created = true; }
   const isTest = Boolean((req.body && req.body.test) || req.query.test || req.headers['x-ghareeb-test']);
-  if (isTest || adminToken(req)) s.internal = true;
+  // جلسات الاختبار بس هي اللي بتتستبعد. فتح لوحة الإدارة في نفس المتصفح مينفعش يخفّي صاحب الموقع من العدادات.
+  if (isTest) { s.internal = true; s.testFlag = true; }
+  else if (!s.testFlag) s.internal = false;
   if (created && !s.internal) { counters.visitors += 1; db.trackVisitor(s.id, s.country); }
   if (created) {
     if (override && /^[A-Za-z]{2}$/.test(override)) {
@@ -770,7 +772,7 @@ function handle(s, m) {
       queue.push(s.id);
       s.queued = true;
       s.queuedAt = Date.now();
-      send(s.ws, { type: 'queued', position: queue.length });
+      send(s.ws, { type: 'queued', position: queue.length, online: onlineCount(), waiting: queueCount() });
       broadcastQueue();
       console.log('[join]', s.id.slice(0,4), 'gender=' + s.gender, 'filter=' + s.filter, 'free=' + s.freeMatches, 'credits=' + s.credits, 'queue=' + queue.length);
       tryMatch();
