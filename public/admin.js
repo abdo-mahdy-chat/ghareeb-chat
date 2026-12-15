@@ -290,6 +290,7 @@ function render(d) {
     <tr>
       <td><b>${esc(u.short)}</b>${u.online ? '' : ' <span class="badge">أوفلاين</span>'}</td>
       <td>${esc(u.country)}</td>
+      <td>${u.type === 'internal' ? '<span class="badge">داخلي</span>' : u.type === 'bot' ? '<span class="badge ban">بوت</span>' : '<span class="badge">عادي</span>'}</td>
       <td>${genderAr(u.gender)}</td>
       <td>${u.banned ? '<span class="badge ban">محظور</span>' : `<span class="badge ${u.state}">${stateAr(u.state)}</span>`}</td>
       <td>${u.credits}</td>
@@ -297,7 +298,7 @@ function render(d) {
         ? `<button class="btn tiny" data-unban="${esc(u.id)}">فك الحظر</button>`
         : `<button class="btn danger tiny" data-ban="${esc(u.id)}">حظر</button>`}
         ${u.online ? `<button class="btn tiny" data-kick="${esc(u.id)}">اطرد الجلسة</button>` : ''}</td>
-    </tr>`).join('') : '<tr><td colspan="6" class="empty">مفيش حد متصل دلوقتي</td></tr>';
+    </tr>`).join('') : '<tr><td colspan="7" class="empty">مفيش حد متصل دلوقتي</td></tr>';
 
   $('#reportsList').innerHTML = d.reports.length ? d.reports.map(r => `
     <div class="card">

@@ -263,6 +263,14 @@ function displayName(s) {
   return `غريب من ${countryName(s ? s.country : 'EG')}`;
 }
 
+const BOT_UA = /bot|crawler|spider|headless|puppeteer|playwright|selenium|phantom|preview|facebookexternalhit|googlebot|bingbot|yandex|baiduspider|slurp|duckduckbot|ahrefs|semrush|pingdom|uptime|monitor|python-requests|python-urllib|curl\/|wget\/|axios\/|node-fetch|go-http-client|java\/|okhttp|libwww|scrapy|httpclient/i;
+
+function isBotUa(ua) {
+  const v = String(ua || '');
+  if (!v || v.length < 12) return true;      // من غير user-agent = مش متصفح
+  return BOT_UA.test(v);
+}
+
 function onlineCount() {
   let n = 0;
   for (const s of sessions.values()) if (s.ws && !s.internal) n += 1;
@@ -444,9 +452,16 @@ app.post('/api/session', (req, res) => {
   const token = (req.body && req.body.token) || null;
   const invite = (req.body && req.body.invite) || null;
   const override = (req.body && req.body.country) || null;
+  const ua = req.headers['user-agent'] || '';
+  if (isBotUa(ua)) {
+    // بوت/كراولر: مفيش جلسة خالص ومش بيتحسب زائر
+    return res.status(403).json({ ok: false, error: 'bot' });
+  }
   let s = token && tokens.has(token) ? sessions.get(tokens.get(token)) : null;
   let created = false;
   if (!s) { s = createSession(countryFromReq(req), invite); created = true; }
+  s.ua = String(ua).slice(0, 200);
+  s.ip = clientIp(req) || null;
   const isTest = Boolean((req.body && req.body.test) || req.query.test || req.headers['x-ghareeb-test']);
   const fromAdminBrowser = Boolean(adminToken(req));
   const agentFlag = Boolean(req.headers['x-ghareeb-agent'] || req.query.agent);
@@ -796,6 +811,9 @@ app.get('/api/admin/state', requireAdmin, async (req, res) => {
         gender: s.gender,
         online: Boolean(s.ws),
         internal: Boolean(s.internal),
+        type: s.internal ? 'internal' : (isBotUa(s.ua) ? 'bot' : 'normal'),
+        ua: s.ua || null,
+        ip: s.ip || null,
         state: s.roomId ? 'chat' : (s.queued ? 'queue' : 'idle'),
         roomId: s.roomId,
         credits: s.credits,
@@ -911,6 +929,7 @@ wss.on('connection', (ws, req) => {
     try { s.ws.close(); } catch (_) {}
   }
   s.ws = ws;
+  s.lastEventAt = Date.now();
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   send(ws, { type: 'ready', state: stateOf(s), sessionId: s.id, online: onlineCount() });
@@ -950,6 +969,7 @@ wss.on('connection', (ws, req) => {
 
 /* ------------------------------------------------------------------ logic */
 function handle(s, m) {
+  s.lastEventAt = Date.now();
   switch (m.type) {
     case 'setGender': {
       s.gender = m.gender === 'f' ? 'f' : m.gender === 'm' ? 'm' : null;
@@ -1114,6 +1134,24 @@ function handle(s, m) {
 
 /* ------------------------------------------------ مسح دوري للطابور */
 setInterval(() => { try { if (queue.length > 1) tryMatch(); } catch (_) {} }, 4000).unref();
+
+/* --------------- مسح جلسات الطابور اللي مش بتبعت أي حدث (idle) --------------- */
+const QUEUE_IDLE_MS = Number(process.env.QUEUE_IDLE_MS || 90000);
+setInterval(() => {
+  const now = Date.now();
+  for (const id of [...queue]) {
+    const s = sessions.get(id);
+    if (!s) { dequeue(id); continue; }
+    const last = s.lastEventAt || s.queuedAt || s.createdAt || now;
+    if (now - last > QUEUE_IDLE_MS) {
+      console.log('[idle-drop]', id.slice(0, 6), Math.round((now - last) / 1000) + 's silent');
+      try { if (s.ws) send(s.ws, { type: 'error', code: 'idle', text: 'الجلسة اتقفلت لعدم النشاط — اضغط ابدأ تاني' }); } catch (_) {}
+      dequeue(id);
+      sessions.delete(id);
+      tokens.delete(s.token);
+    }
+  }
+}, 15000).unref();
 
 /* ------------------------------------ مسح الجلسات العالقة اللي اتصالها اتقفل */
 const STALE_SESSION_MS = Number(process.env.STALE_SESSION_MS || 60000);
