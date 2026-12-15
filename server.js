@@ -470,7 +470,11 @@ wss.on('connection', (ws, req) => {
   if (!s) { send(ws, { type: 'fatal', error: 'unknown_session' }); ws.close(); return; }
 
   if (banned.has(s.id)) { send(ws, { type: 'fatal', error: 'banned' }); ws.close(); return; }
-  if (s.ws && s.ws !== ws) { try { s.ws.close(); } catch (_) {} }
+  if (s.ws && s.ws !== ws) {
+    // نفس الجلسة فتحت في تاب/جهاز تاني: نبلّغ الاتصال القديم ونقفله من غير ما نلمس الطابور
+    try { send(s.ws, { type: 'replaced' }); } catch (_) {}
+    try { s.ws.close(); } catch (_) {}
+  }
   s.ws = ws;
   send(ws, { type: 'ready', state: stateOf(s), sessionId: s.id, online: onlineCount() });
   broadcastOnline();
@@ -497,7 +501,9 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
-    if (s.ws === ws) s.ws = null;
+    // اتصال قديم اتبدّل باتصال أحدث لنفس الجلسة: منلمسش الطابور ولا الغرفة
+    if (s.ws !== ws) return;
+    s.ws = null;
     dequeue(s.id);
     if (s.roomId) endRoom(s.roomId, 'disconnected', s.id);
     broadcastOnline();

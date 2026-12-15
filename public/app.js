@@ -13,6 +13,8 @@ let muted = localStorage.getItem('rc_muted') === '1';
 let chosenFilter = localStorage.getItem('rc_filter') || 'any';
 let typingTimer = null;
 let typingActive = false;
+let replaced = false;      // نفس الجلسة اتفتحت في مكان تاني
+let privateWait = false;   // مستنيين حد يدخل غرفة خاصة بلينك
 
 /* ------------------------------------------------------------- helpers */
 function toast(text, ms = 2600) {
@@ -137,6 +139,7 @@ function connect() {
   };
 
   ws.onclose = () => {
+    if (replaced) return;                       // مكان تاني فتح الجلسة: منعملش reconnect
     setTimeout(() => { if (token) connect(); }, 1500);
   };
 }
@@ -147,6 +150,10 @@ function onEvent(m) {
       state = m.state;
       renderState();
       if (typeof m.online === 'number') $('#onlineCount').textContent = m.online;
+      // لو الاتصال اتقطع وإحنا في الطابور، نرجع نستنى من جديد
+      if (!roomId && !privateWait && $('#screen-queue').classList.contains('active')) {
+        wsSend({ type: 'join', filter: chosenFilter });
+      }
       if (pendingRoom) {
         wsSend({ type: 'joinPrivate', code: pendingRoom });
         pendingRoom = null;
@@ -172,11 +179,22 @@ function onEvent(m) {
       break;
 
     case 'cancelled':
+      privateWait = false;
       show('home');
+      break;
+
+    case 'replaced':
+      replaced = true;
+      try { ws.close(); } catch (_) {}
+      showInfo('الموقع مفتوح في مكان تاني',
+        '<p>غريب مفتوح في تاب أو جهاز تاني بنفس المتصفح. سيب تاب واحد بس عشان المطابقة تشتغل.</p>' +
+        '<p>لو عايز تكمل هنا، اضغط الزرار تحت.</p>',
+        [{ label: 'كمّل هنا', cls: 'primary', fn: () => location.reload() }]);
       break;
 
     case 'matched': {
       roomId = m.roomId;
+      privateWait = false;
       const flag = m.partner.flag || '';
       const city = m.partner.city ? `<span class="partner-city">${m.partner.city}</span>` : '';
       $('#partnerName').innerHTML = `${flag} ${m.partner.name}${city}`;
@@ -224,6 +242,7 @@ function onEvent(m) {
 
     case 'left':
       roomId = null;
+      privateWait = false;
       show('home');
       break;
 
@@ -244,6 +263,7 @@ function onEvent(m) {
     }
 
     case 'privateWaiting':
+      privateWait = true;
       show('queue');
       $('#queueInfo').textContent = 'الغرفة جاهزة — مستنيين الشخص اللي معاه الرابط';
       break;
