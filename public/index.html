@@ -32,8 +32,8 @@
 
     <!-- ============ home ============ -->
     <section id="screen-home" class="screen active">
-      <h1>اتكلم مع حد غريب</h1>
-      <p class="sub">دردشة نصية مجهولة، من غير تسجيل. تدخل الطابور، نوصّلك بواحد عشوائي، ولو مش عاجبك دوس تخطي.</p>
+      <h1>اتكلم مع غريب</h1>
+      <p class="sub">نقرة واحدة، غريب واحد، وسؤال يفتح الكلام. تدخل من غير تسجيل ولا حساب، وتدوس ابدأ فيوصلك شخص من مكان تاني.</p>
 
       <div class="field">
         <label>أنا</label>
@@ -44,23 +44,29 @@
       </div>
 
       <div class="field">
-        <label>بدور على</label>
+        <label>بتدور على</label>
         <div class="chips" id="filterChips">
           <button type="button" data-f="any">الكل</button>
           <button type="button" data-f="m">ولد</button>
           <button type="button" data-f="f">بنت</button>
         </div>
-        <div class="hint" id="filterHint">الفلتر مجاني مرتين، وبعد كده بكردت</div>
+        <div class="hint" id="filterHint">مطابقتين مجانيتين للبداية · بعدها كل مطابقة 5 كردت</div>
       </div>
 
-      <button class="btn primary big" id="btnStart">ابدأ الشات</button>
+      <button class="btn primary big" id="btnStart">ابدأ</button>
 
       <div class="row">
         <button class="btn ghost" id="btnPrivate"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15l6-6"/><path d="M11 6l1-1a4 4 0 0 1 6 6l-1 1"/><path d="M13 18l-1 1a4 4 0 0 1-6-6l1-1"/></svg> غرفة خاصة برابط</button>
         <button class="btn ghost" id="btnInvite"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11h16v9H4z"/><path d="M2 7h20v4H2zM12 7v13"/><path d="M12 7S9.5 3 7.5 4.5 9 7 12 7s4.5 1 2.5-2.5S12 7 12 7z"/></svg> دعوة صاحبك (+2)</button>
       </div>
 
-      <p class="tiny">١٨+ · ممنوع أي محتوى جنسي أو إساءة. فيه بلاغ وحظر.</p>
+      <nav class="links">
+        <a href="/how">كيف تتم المطابقة</a><span>·</span>
+        <button id="linkPrivate">غرفة خاصة بلينك</button><span>·</span>
+        <button id="linkPassport">جواز السفر</button><span>·</span>
+        <button id="linkInvite">لينك العزم</button>
+      </nav>
+      <p class="tiny">كتابة فقط، بدون صور، ١٨+، وفيه زرار بلاغ وحظر في أي وقت. · <a href="/privacy">سياسة الخصوصية</a></p>
       <div class="owner">
         <span class="owner-mark">AM</span>
         <div class="owner-txt">
@@ -76,7 +82,8 @@
     <section id="screen-queue" class="screen">
       <div class="spinner"></div>
       <h2>بندوّر على حد…</h2>
-      <p class="sub" id="queueInfo">في انتظار حد يدخل الطابور</p>
+      <p class="sub" id="queueInfo">ممكن تاخد ثانية. سيب الشاشة مفتوحة.</p>
+      <p class="queue-count">عدد اللي بيدوروا زيك: <b id="queueCount">1</b></p>
       <button class="btn ghost" id="btnCancel">إلغاء</button>
     </section>
 
@@ -102,7 +109,7 @@
         <input id="msgInput" placeholder="اكتب رسالتك…" autocomplete="off" maxlength="1000">
         <button type="submit" class="btn primary">إرسال</button>
       </form>
-      <button class="btn danger" id="btnSkip">تخطي ← حد تاني</button>
+      <button class="btn danger" id="btnSkip">⟳ تخطي — هاتلي غيره</button>
     </section>
 
   </main>

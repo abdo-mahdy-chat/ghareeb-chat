@@ -31,10 +31,34 @@ const COUNTRIES = {
   US: 'أمريكا', GB: 'بريطانيا', DE: 'ألمانيا', FR: 'فرنسا', TR: 'تركيا', CA: 'كندا'
 };
 
-const WELCOME_CREDITS = 2;
-const FREE_FILTERS = 2;
-const INVITE_REWARD_INVITER = 2;
-const INVITE_REWARD_INVITEE = 1;
+const WELCOME_CREDITS = 0;      // نفس الأصل: مطابقتين مجانيتين وبعدها بكردت
+const FREE_MATCHES = 2;
+const MATCH_COST = 5;
+const INVITE_REWARD_INVITER = 10;
+const INVITE_REWARD_INVITEE = 0;
+
+const ICEBREAKERS = [
+  'لو هتسافر بكرة لمكان واحد بس، تختار فين؟',
+  'إيه أحلى حاجة حصلتلك الأسبوع ده؟',
+  'لو معاك مليون جنيه دلوقتي، أول حاجة تعملها إيه؟',
+  'إيه أكلة مش بتحبها خالص؟',
+  'آخر فيلم أو مسلسل عجبك؟',
+  'لو تسمع أغنية واحدة طول اليوم، هتكون إيه؟',
+  'إيه أكتر حاجة بتضحكك؟',
+  'لو تتعلم حاجة جديدة ببلاش، هتختار إيه؟',
+  'إيه أحلى مكان زرته في مصر؟',
+  'صباحك بيبدأ بكوباية إيه؟'
+];
+
+const FLAGS = {
+  EG: '🇪🇬', SA: '🇸🇦', AE: '🇦🇪', KW: '🇰🇼', QA: '🇶🇦', BH: '🇧🇭', OM: '🇴🇲',
+  JO: '🇯🇴', MA: '🇲🇦', DZ: '🇩🇿', TN: '🇹🇳', LY: '🇱🇾', SD: '🇸🇩', IQ: '🇮🇶',
+  SY: '🇸🇾', LB: '🇱🇧', PS: '🇵🇸', YE: '🇾🇪', US: '🇺🇸', GB: '🇬🇧', DE: '🇩🇪',
+  FR: '🇫🇷', TR: '🇹🇷', CA: '🇨🇦', IT: '🇮🇹', ES: '🇪🇸', NL: '🇳🇱', RU: '🇷🇺',
+  IN: '🇮🇳', PK: '🇵🇰', NG: '🇳🇬', KE: '🇰🇪', BR: '🇧🇷', AU: '🇦🇺'
+};
+
+function flagOf(code) { return FLAGS[code] || '🌍'; }
 
 const geoCache = new Map();   // ip -> country code
 
@@ -53,14 +77,18 @@ function clientIp(req) {
 async function lookupCountry(ip) {
   if (isPrivateIp(ip)) return null;
   if (geoCache.has(ip)) return geoCache.get(ip);
+  // returns {code, city} or null
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 1200);
-    const r = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country_code`, { signal: ctrl.signal });
+    const r = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country_code,city`, { signal: ctrl.signal });
     clearTimeout(timer);
     const j = await r.json();
     const code = j && j.success && typeof j.country_code === 'string' ? j.country_code.toUpperCase() : null;
-    if (code && /^[A-Z]{2}$/.test(code)) { geoCache.set(ip, code); return code; }
+    if (code && /^[A-Z]{2}$/.test(code)) {
+      geoCache.set(ip, { code, city: (j.city || '').toString().slice(0, 40) || null });
+      return geoCache.get(ip);
+    }
   } catch (_) {}
   return null;
 }
@@ -80,7 +108,8 @@ function createSession(country, inviteCode) {
     id,
     token: crypto.randomBytes(16).toString('hex'),
     credits: WELCOME_CREDITS,
-    freeFilters: FREE_FILTERS,
+    freeMatches: FREE_MATCHES,
+    city: null,
     gender: null,
     filter: 'any',
     country,
@@ -112,7 +141,8 @@ function createSession(country, inviteCode) {
 function stateOf(s) {
   return {
     credits: s.credits,
-    freeFilters: s.freeFilters,
+    freeMatches: s.freeMatches,
+    city: s.city,
     inviteCode: s.inviteCode,
     gender: s.gender,
     filter: s.filter,
@@ -129,6 +159,14 @@ function onlineCount() {
   let n = 0;
   for (const s of sessions.values()) if (s.ws) n += 1;
   return n;
+}
+
+function broadcastQueue() {
+  const n = queue.length;
+  for (const id of queue) {
+    const s = sessions.get(id);
+    if (s) send(s.ws, { type: 'queueCount', count: n });
+  }
 }
 
 function broadcastOnline() {
@@ -151,15 +189,13 @@ function compatible(a, b) {
   return true;
 }
 
-function canAffordFilter(s) {
-  if (s.filter === 'any') return true;
-  return s.freeFilters > 0 || s.credits > 0;
+function canAffordMatch(s) {
+  return s.freeMatches > 0 || s.credits >= MATCH_COST;
 }
 
-function chargeFilter(s) {
-  if (s.filter === 'any') return;
-  if (s.freeFilters > 0) { s.freeFilters -= 1; return; }
-  if (s.credits > 0) { s.credits -= 1; }
+function chargeMatch(s) {
+  if (s.freeMatches > 0) { s.freeMatches -= 1; return; }
+  s.credits = Math.max(0, s.credits - MATCH_COST);
 }
 
 function dequeue(id) {
@@ -191,7 +227,7 @@ function tryMatch() {
 }
 
 function openRoom(a, b, kind) {
-  chargeFilter(a); chargeFilter(b);
+  chargeMatch(a); chargeMatch(b);
   const room = {
     id: newId(),
     kind,
@@ -207,13 +243,22 @@ function openRoom(a, b, kind) {
   a.passport.add(b.country);
   b.passport.add(a.country);
 
+  const icebreaker = ICEBREAKERS[Math.floor(Math.random() * ICEBREAKERS.length)];
+  room.icebreaker = icebreaker;
   const pair = [[a, b], [b, a]];
   for (const [self, other] of pair) {
     send(self.ws, {
       type: 'matched',
       roomId: room.id,
       selfId: self.id,
-      partner: { name: `غريب من ${countryName(other.country)}`, country: other.country },
+      partner: {
+        name: `غريب من ${countryName(other.country)}`,
+        country: other.country,
+        countryName: countryName(other.country),
+        flag: flagOf(other.country),
+        city: other.city || null
+      },
+      icebreaker,
       history: room.msgs
     });
     pushState(self);
@@ -250,9 +295,10 @@ app.post('/api/session', (req, res) => {
     if (override && /^[A-Za-z]{2}$/.test(override)) {
       s.country = override.toUpperCase();
     } else if (s.country === 'EG') {
-      lookupCountry(clientIp(req)).then(code => {
-        if (!code || !sessions.has(s.id)) return;
-        s.country = code;
+      lookupCountry(clientIp(req)).then(geo => {
+        if (!geo || !sessions.has(s.id)) return;
+        s.country = geo.code || s.country;
+        s.city = geo.city || null;
         pushState(s);
       });
     }
@@ -304,6 +350,8 @@ function requireAdmin(req, res, next) {
 }
 
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
+app.get('/how', (req, res) => res.sendFile(path.join(__dirname, 'public', 'how.html')));
+app.get('/privacy', (req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
 
 app.post('/api/admin/login', (req, res) => {
   if (!ADMIN_PASSWORD) return res.status(503).json({ error: 'not_configured' });
@@ -359,6 +407,7 @@ app.get('/api/admin/state', requireAdmin, (req, res) => {
         state: s.roomId ? 'chat' : (s.queued ? 'queue' : 'idle'),
         roomId: s.roomId,
         credits: s.credits,
+        freeMatches: s.freeMatches,
         banned: banned.has(s.id)
       }))
       .sort((a, b) => Number(b.online) - Number(a.online)),
@@ -474,8 +523,8 @@ function handle(s, m) {
         send(s.ws, { type: 'error', code: 'need_gender', text: 'اختار "أنا" الأول عشان الفلتر يشتغل' });
         return;
       }
-      if (!canAffordFilter(s)) {
-        send(s.ws, { type: 'error', code: 'no_credits', text: 'الفلتر خلص. لازم كردت — اعمل دعوة لصاحبك أو استنى.' });
+      if (!canAffordMatch(s)) {
+        send(s.ws, { type: 'error', code: 'no_credits', text: `خلصت مطابقاتك المجانية. كل مطابقة بـ${MATCH_COST} كردت — اعمل لينك عزم لصحابك وخد ${INVITE_REWARD_INVITER} كردت.` });
         pushState(s);
         return;
       }
@@ -483,12 +532,14 @@ function handle(s, m) {
       queue.push(s.id);
       s.queued = true;
       send(s.ws, { type: 'queued', position: queue.length });
-      console.log('[join]', s.id.slice(0,4), 'gender=' + s.gender, 'filter=' + s.filter, 'free=' + s.freeFilters, 'queue=' + queue.length);
+      broadcastQueue();
+      console.log('[join]', s.id.slice(0,4), 'gender=' + s.gender, 'filter=' + s.filter, 'free=' + s.freeMatches, 'credits=' + s.credits, 'queue=' + queue.length);
       tryMatch();
       break;
     }
     case 'cancel': {
       dequeue(s.id);
+      broadcastQueue();
       send(s.ws, { type: 'cancelled' });
       break;
     }

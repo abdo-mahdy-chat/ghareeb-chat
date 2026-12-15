@@ -201,3 +201,9 @@ body:fullscreen #app{max-width:none}
 .online-pill{display:inline-flex;align-items:center;gap:5px;cursor:default}
 .online-pill .ico{width:17px;height:17px;color:var(--acc)}
 .online-pill b{font-size:16px}
+
+.links{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:16px;font-size:15px;color:#5f7085}
+.links a,.links button{background:none;border:none;color:var(--acc);font-family:inherit;font-size:15px;cursor:pointer;padding:2px 4px;text-decoration:none}
+.queue-count{color:var(--dim);font-size:16px;margin-top:4px}
+.queue-count b{color:var(--acc);font-size:20px}
+.partner-city{display:block;color:var(--dim);font-size:13px;font-weight:400;margin-top:1px}

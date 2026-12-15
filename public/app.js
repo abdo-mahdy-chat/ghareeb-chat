@@ -63,10 +63,10 @@ function renderState() {
   if (!state) return;
   $('#credits').textContent = state.credits;
   $('#ppCount').textContent = state.passport.length;
-  const left = state.freeFilters;
+  const left = state.freeMatches;
   $('#filterHint').textContent = left > 0
-    ? `فلتر مجاني فاضل: ${left} من 2 — وبعد كده بكردت`
-    : `الفلتر بكردت (${state.credits} متاح)`;
+    ? `مطابقتين مجانيتين للبداية — فاضل ${left} · بعدها كل مطابقة 5 كردت`
+    : `كل مطابقة بـ5 كردت — عندك ${state.credits} كردت`;
 }
 
 /* --------------------------------------------------------- boot + socket */
@@ -134,7 +134,10 @@ function onEvent(m) {
 
     case 'queued':
       show('queue');
-      $('#queueInfo').textContent = 'في انتظار حد يدخل الطابور…';
+      break;
+
+    case 'queueCount':
+      $('#queueCount').textContent = m.count;
       break;
 
     case 'cancelled':
@@ -143,11 +146,14 @@ function onEvent(m) {
 
     case 'matched': {
       roomId = m.roomId;
-      $('#partnerName').textContent = m.partner.name;
+      const flag = m.partner.flag || '';
+      const city = m.partner.city ? `<span class="partner-city">${m.partner.city}</span>` : '';
+      $('#partnerName').innerHTML = `${flag} ${m.partner.name}${city}`;
       $('#onlineDot').classList.remove('off');
       $('#messages').innerHTML = '';
       $('#typing').classList.remove('on');
-      addMsg('اتوصلتوا. قول أهلاً', 'sys');
+      if (m.icebreaker) addMsg('سؤال يفتح الكلام: ' + m.icebreaker, 'sys');
+      else addMsg('اتوصلتوا. قول أهلاً', 'sys');
       (m.history || []).forEach(x => addMsg(x.text, x.from === m.selfId ? 'me' : 'them', x.id));
       show('chat');
       $('#msgInput').focus();
@@ -172,8 +178,8 @@ function onEvent(m) {
 
     case 'partnerLeft': {
       const labels = {
-        skipped: 'الطرف التاني خرج من الشات',
-        disconnected: 'الطرف التاني قفل الصفحة',
+        skipped: 'الطرف التاني مشي.',
+        disconnected: 'الطرف التاني مشي.',
         blocked: 'الطرف التاني حظرك',
         reported: 'الشات اتقفل بعد البلاغ',
         left: 'الشات اتقفل'
@@ -198,8 +204,8 @@ function onEvent(m) {
 
     case 'privateLink': {
       const url = location.origin + m.path;
-      showInfo('غرفة خاصة', `
-        <p>ابعت الرابط ده لشخص واحد بس. أول واحد يفتحه يستناك، وتاني واحد يخش معاكم.</p>
+      showInfo('غرفة خاصة بلينك', `
+        <p>اعمل غرفة وابعت اللينك لشخص واحد بس. أول واحد يفتح اللينك هيلاقيك مستنيه، والباقي هيلاقي الغرفة مقفولة.</p>
         <div class="linkbox" id="privLink">${url}</div>
         <p style="margin-top:12px">الغرفة بتقفل لو حد خرج.</p>`,
         [{ label: 'انسخ الرابط', cls: 'primary', fn: () => copyText(url) }]);
@@ -344,8 +350,8 @@ $('#btnCredits').onclick = () => {
   const link = location.origin + '/?invite=' + state.inviteCode;
   showInfo('الكردت', `
     <span class="big">${state.credits}</span>
-    <p>الكردت بيتصرف على فلتر (ولد/بنت) بعد أول مرتين مجانًا.</p>
-    <p>طريقة تكسب كردت: ابعت رابط الدعوة لصاحبك — كل واحد يدخل من رابطك تاخد <b>+2</b> وهو ياخد <b>+1</b>.</p>
+    <p>مطابقتين مجانيتين للبداية · بعدها كل مطابقة <b>5 كردت</b>. فاضل من المجاني: <b>${state.freeMatches}</b>.</p>
+    <p>لينك العزم: كل صاحب جديد يدخل من رابطك تاخد <b>10 كردت</b> — يعني صاحبين = أربع مطابقات.</p>
     <div class="linkbox">${link}</div>`,
     [{ label: 'انسخ رابط الدعوة', cls: 'primary', fn: () => copyText(link) }]);
 };
@@ -353,16 +359,20 @@ $('#btnCredits').onclick = () => {
 $('#btnPassport').onclick = () => {
   const list = state.passport.length
     ? '<ul>' + state.passport.map(c => `<li>${c.name}</li>`).join('') + '</ul>'
-    : '<p>لسه مكلمتش حد من بلد تانية. جواز السفر بيعد البلدان اللي كلمت منها ناس.</p>';
-  showInfo('جواز السفر', `<span class="big">${state.passport.length}</span>${list}`);
+    : '<p>لسه ما اتكلمتش مع حد.</p>';
+  showInfo('جواز السفر', `<span class="big">${state.passport.length}</span>${list}
+    <p>العدّ ده بيتحفظ على جهازك بس، وبيزيد لما تتوصل بحد من بلد جديد.</p>`);
 };
 
 $('#btnPrivate').onclick = () => wsSend({ type: 'createPrivate' });
+$('#linkPrivate').onclick = () => wsSend({ type: 'createPrivate' });
+$('#linkPassport').onclick = () => $('#btnPassport').click();
+$('#linkInvite').onclick = () => $('#btnInvite').click();
 
 $('#btnInvite').onclick = () => {
   const link = location.origin + '/?invite=' + state.inviteCode;
-  showInfo('دعوة صاحبك', `
-    <p>ابعت الرابط ده: هو ياخد <b>+1</b> كردت، وانت تاخد <b>+2</b>.</p>
+  showInfo('لينك العزم', `
+    <p>ابعت اللينك لصحابك. كل صاحب جديد يدخل منه تاخد <b>10 كردت</b>، وكل مطابقة بتكلف 5 كردت. يعني صاحبين = أربع مطابقات.</p>
     <div class="linkbox">${link}</div>`,
     [{ label: 'انسخ الرابط', cls: 'primary', fn: () => copyText(link) }]);
 };
