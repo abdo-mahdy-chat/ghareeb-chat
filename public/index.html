@@ -105,6 +105,7 @@
         <h2>غرف الدردشة العامة</h2>
         <p class="hint" style="margin-top:6px">ادخل أي غرفة واتكلم على طول — من غير تسجيل ولا انضمام. الغرف اللي فيها ناس دلوقتي بتبان الأول.</p>
         <div class="comm-list" id="commList"></div>
+        <button class="btn ghost" id="btnNewRoom" style="width:100%;margin-top:10px">➕ اعمل غرفة جديدة</button>
         <p class="tiny" id="commEmpty" style="display:none">مفيش حد في الغرف دلوقتي — ادخل أي غرفة وابدأ الكلام.</p>
       </section>
 
@@ -243,6 +244,20 @@
       <div id="infoBody" class="info-body"></div>
       <div class="row" id="infoActions"></div>
       <button class="btn ghost" data-close>تمام</button>
+    </div>
+  </div>
+
+  <div class="modal" id="modal-newroom">
+    <div class="sheet">
+      <h3>غرفة جديدة</h3>
+      <div class="pfield"><label>اسم الغرفة</label><input id="nrName" maxlength="40" placeholder="مثال: غرفة الكورة والتحليل"></div>
+      <div class="pfield"><label>إيموجي الغرفة (اختياري)</label><input id="nrIcon" maxlength="8" placeholder="⚽"></div>
+      <div class="pfield"><label>وصف قصير (اختياري)</label><input id="nrDesc" maxlength="120" placeholder="عن إيه الغرفة؟"></div>
+      <p class="tiny" id="nrNote">الغرفة بتظهر لكل الناس في قايمة الغرف وبتفضل موجودة بعد أي إعادة تشغيل.</p>
+      <div class="row">
+        <button class="btn primary" id="nrCreate">اعمل الغرفة</button>
+        <button class="btn ghost" data-close>إلغاء</button>
+      </div>
     </div>
   </div>
 

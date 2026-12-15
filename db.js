@@ -129,6 +129,7 @@ async function migrate() {
   `;
   try {
     await pool.query(ddl);
+    await pool.query(`alter table communities add column if not exists owner text;`).catch(() => {});
     await pool.query(`create table if not exists session_tokens(
       token text primary key,
       sid text not null,
@@ -272,12 +273,23 @@ async function totals() {
 }
 
 async function listCommunities(sid) {
-  const r = await q(`select c.id, c.name, c.description, c.icon,
+  const r = await q(`select c.id, c.name, c.description, c.icon, c.owner,
       (select count(*) from community_members m where m.community = c.id) as members,
       exists(select 1 from community_members m where m.community = c.id and m.sid = $1) as joined
     from communities c order by c.id`, [sid || '']);
   return r ? r.rows : null;
 }
+async function createCommunity(id, name, description, icon, ownerSid) {
+  const r = await q(`insert into communities(id, name, description, icon, owner) values ($1,$2,$3,$4,$5)
+     on conflict (id) do nothing returning id`, [id, name, description || '', icon || '💬', ownerSid || null]);
+  return Boolean(r && r.rows && r.rows.length);
+}
+
+async function communityExists(id) {
+  const r = await q('select 1 from communities where id = $1', [id]);
+  return Boolean(r && r.rows && r.rows.length);
+}
+
 async function joinCommunity(id, sid) {
   await q('insert into community_members(community, sid) values ($1,$2) on conflict do nothing', [id, sid]);
   const r = await q('select count(*)::int as members from community_members where community=$1', [id]);
@@ -360,5 +372,5 @@ async function removePushSub(endpoint) {
 }
 
 module.exports = { saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
-  listCommunities, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
+  listCommunities, createCommunity, communityExists, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, isReady: () => ok };

@@ -509,6 +509,20 @@ const COMMUNITY_SEED = [
 ];
 const communityState = new Map();
 
+/* الغرف اللي بيعملها المستخدمين بتتخزن في الداتابيز — بنحتفظ بالـids في الذاكرة عشان الفحص يفضل سريع */
+const customRoomIds = new Set();
+async function refreshCustomRooms() {
+  try {
+    const rows = await db.listCommunities('');
+    if (rows) { customRoomIds.clear(); rows.forEach(r => customRoomIds.add(r.id)); }
+  } catch (_) {}
+}
+const memRooms = new Map();   // احتياطي لو الداتابيز مش متاحة (تطوير محلي)
+function roomKnown(id) {
+  return COMMUNITY_SEED.some(c => c.id === id) || customRoomIds.has(id) || memRooms.has(id);
+}
+
+
 function communityBucket(id) {
   if (!communityState.has(id)) communityState.set(id, { members: new Set(), msgs: [] });
   return communityState.get(id);
@@ -661,25 +675,53 @@ app.get('/api/communities', async (req, res) => {
       id: c.id, name: c.name, description: c.description, icon: c.icon,
       members: Number(c.members), joined: Boolean(c.joined),
       online: communityOnlineCount(c.id),
-      who: communityWho(c.id)
+      who: communityWho(c.id),
+      owner: c.owner || null
     })).sort((a, b) => (b.online - a.online) || (b.members - a.members));
+    for (const r of memRooms.values()) rows.push({ ...r, online: communityOnlineCount(r.id), who: communityWho(r.id) });
     return res.json({ ok: true, persistent: true, communities: rows });
   }
-  res.json({ ok: true, persistent: false, communities: COMMUNITY_SEED.filter(c => c.id !== 'design').map(c => {
+  const seedRows = COMMUNITY_SEED.filter(c => c.id !== 'design').map(c => {
     const b = communityBucket(c.id);
     return { ...c, members: b.members.size, joined: b.members.has(sid), online: communityOnlineCount(c.id), who: communityWho(c.id) };
-  }) });
+  });
+  for (const r of memRooms.values()) seedRows.push({ ...r, online: communityOnlineCount(r.id), who: communityWho(r.id) });
+  res.json({ ok: true, persistent: false, communities: seedRows });
 });
 
 app.post('/api/communities/join', async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ error: 'no_session' });
   const id = String((req.body && req.body.id) || '');
-  if (!COMMUNITY_SEED.some(c => c.id === id)) return res.status(400).json({ error: 'bad_community' });
+  if (!roomKnown(id)) return res.status(400).json({ error: 'bad_community' });
   const bucket = communityBucket(id);
   bucket.members.add(sid);
   const members = await db.joinCommunity(id, sid);
   res.json({ ok: true, members: members == null ? bucket.members.size : Number(members) });
+});
+
+app.post('/api/communities/create', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const name = String((req.body && req.body.name) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const desc = String((req.body && req.body.description) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const icon = String((req.body && req.body.icon) || '💬').trim().slice(0, 8) || '💬';
+  if (name.length < 2) return res.status(400).json({ ok: false, error: 'bad_name' });
+  const existing = await db.listCommunities(sid);
+  const owned = (existing || []).filter(c => c.owner === sid).length;
+  if (owned >= 5) return res.status(400).json({ ok: false, error: 'too_many' });
+  const dup = (existing || []).some(c => String(c.name || '').trim() === name);
+  if (dup) return res.status(400).json({ ok: false, error: 'dup_name' });
+  const id = 'u-' + crypto.randomBytes(5).toString('hex');
+  const okCreate = await db.createCommunity(id, name, desc || 'غرفة من المستخدمين', icon, sid);
+  if (!okCreate) {
+    if (db.isReady()) return res.status(500).json({ ok: false, error: 'db' });
+    memRooms.set(id, { id, name, description: desc || 'غرفة من المستخدمين', icon, owner: sid, members: 0, joined: false });
+  }
+  customRoomIds.add(id);
+  refreshCustomRooms();
+  const row = { id, name, description: desc || 'غرفة من المستخدمين', icon, members: 0, joined: false, online: 0, who: [], owner: sid };
+  res.json({ ok: true, community: row });
 });
 
 /* ---------------- محادثات محفوظة ---------------- */
@@ -1306,7 +1348,7 @@ function handle(s, m) {
     }
     case 'joinCommunity': {
       const id = String(m.id || '');
-      if (!COMMUNITY_SEED.some(c => c.id === id)) return;
+      if (!roomKnown(id)) return;
       s.community = id;
       const bucket = communityBucket(id);
       bucket.members.add(s.id);
@@ -1635,6 +1677,8 @@ app.use((err, req, res, next) => {
 });
 
 db.init();
+setTimeout(refreshCustomRooms, 3000);
+setInterval(refreshCustomRooms, 60 * 1000).unref();
 
 server.listen(PORT, () => {
   console.log(`random chat listening on http://localhost:${PORT}`);

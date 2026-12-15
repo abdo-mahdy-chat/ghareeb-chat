@@ -1297,6 +1297,44 @@ const commCache = {};
 
 let homeScroll = 0;
 
+/* ---------- إنشاء غرفة جديدة ---------- */
+const btnNewRoom = $('#btnNewRoom');
+if (btnNewRoom) btnNewRoom.onclick = () => {
+  $('#nrName').value = ''; $('#nrIcon').value = ''; $('#nrDesc').value = '';
+  $('#nrNote').textContent = 'الغرفة بتظهر لكل الناس في قايمة الغرف وبتفضل موجودة بعد أي إعادة تشغيل.';
+  openModal('#modal-newroom');
+  setTimeout(() => $('#nrName').focus(), 150);
+};
+const nrCreate = $('#nrCreate');
+if (nrCreate) nrCreate.onclick = async () => {
+  const name = $('#nrName').value.trim();
+  const icon = $('#nrIcon').value.trim();
+  const description = $('#nrDesc').value.trim();
+  if (name.length < 2) { $('#nrNote').textContent = 'اكتب اسم الغرفة (حرفين على الأقل).'; return; }
+  nrCreate.disabled = true;
+  try {
+    const r = await fetch('/api/communities/create', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token, name, icon, description })
+    });
+    const d = await r.json().catch(() => null);
+    if (r.ok && d && d.ok) {
+      closeModals();
+      toast('اتعملت الغرفة — ادخل واتكلم');
+      await loadCommunities();
+      openCommunity(d.community.id, d.community.name);
+    } else {
+      const err = (d && d.error) || String(r.status);
+      $('#nrNote').textContent = err === 'dup_name' ? 'فيه غرفة بنفس الاسم — جرب اسم تاني.'
+        : err === 'too_many' ? 'وصلت لحد الغرف المسموح (5).'
+        : err === 'no_session' ? 'الجلسة انتهت — اعمل تحديث للصفحة.'
+        : 'مش قادر أعمل الغرفة (' + err + ')';
+    }
+  } catch (_) { $('#nrNote').textContent = 'الشبكة ضعيفة — جرب تاني.'; }
+  nrCreate.disabled = false;
+};
+
+
 async function openCommunity(id, name) {
   homeScroll = window.scrollY || 0;
   currentCommunity = id;
