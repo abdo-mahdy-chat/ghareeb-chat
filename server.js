@@ -17,6 +17,7 @@ const sessions = new Map();     // id -> session
 const tokens = new Map();       // token -> session id
 const queue = [];               // session ids waiting for a random match
 const rooms = new Map();        // roomId -> room
+const counters = { matches: 0, messages: 0, visitors: 0, startedAt: Date.now() };
 const privateRooms = new Map(); // code -> {code, hostId, guestId, roomId, createdAt}
 const reports = [];             // {id, at, byId, targetId, reason}
 const banned = new Set();       // session ids banned by the admin
@@ -206,6 +207,17 @@ function dequeue(id) {
 }
 
 function tryMatch() {
+  // 1) تنظيف الطابور: أي جلسة مش موجودة، أو اتصالها مقفول، أو بقت في غرفة → تتشال
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const s = sessions.get(queue[i]);
+    const dead = !s || !s.ws || s.roomId;
+    if (dead) {
+      console.log('[queue-clean]', queue[i] ? queue[i].slice(0, 4) : '?', 'reason=' + (!s ? 'missing' : !s.ws ? 'no_socket' : 'in_room'));
+      queue.splice(i, 1);
+      if (s) s.queued = false;
+    }
+  }
+
   let matchedAny = false;
   outer:
   for (let i = 0; i < queue.length; i++) {
@@ -214,7 +226,11 @@ function tryMatch() {
     for (let j = i + 1; j < queue.length; j++) {
       const b = sessions.get(queue[j]);
       if (!b) { queue.splice(j, 1); j--; continue; }
-      if (!compatible(a, b)) continue;
+      if (!compatible(a, b)) {
+        console.log('[no-match]', a.id.slice(0, 4), `gender=${a.gender} filter=${a.filter}`, 'vs', b.id.slice(0, 4), `gender=${b.gender} filter=${b.filter}`,
+          a.blocked.has(b.id) || b.blocked.has(a.id) ? 'reason=blocked' : 'reason=filter');
+        continue;
+      }
       queue.splice(j, 1);
       queue.splice(i, 1);
       a.queued = false; b.queued = false;
@@ -228,6 +244,7 @@ function tryMatch() {
 
 function openRoom(a, b, kind) {
   chargeMatch(a); chargeMatch(b);
+  counters.matches += 1;
   const room = {
     id: newId(),
     kind,
@@ -312,6 +329,17 @@ app.get('/api/session', (req, res) => {
   res.json({ token: s.token, state: stateOf(s) });
 });
 
+app.get('/api/stats', (req, res) => {
+  res.set('cache-control', 'no-store');
+  res.json({
+    online: [...sessions.values()].filter(s => s.ws).length,
+    queue: queue.length,
+    matches: counters.matches,
+    messages: counters.messages,
+    sinceSec: Math.round((Date.now() - counters.startedAt) / 1000)
+  });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
@@ -380,6 +408,36 @@ app.post('/api/admin/logout', requireAdmin, (req, res) => {
   if (t) adminTokens.delete(t);
   res.setHeader('Set-Cookie', 'gh_admin=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
   res.json({ ok: true });
+});
+
+app.get('/api/admin/queue', requireAdmin, (req, res) => {
+  const now = Date.now();
+  res.set('cache-control', 'no-store');
+  res.json({
+    now,
+    queueLength: queue.length,
+    online: [...sessions.values()].filter(s => s.ws).length,
+    rooms: rooms.size,
+    entries: queue.map((id, i) => {
+      const s = sessions.get(id);
+      if (!s) return { pos: i + 1, id, missing: true };
+      return {
+        pos: i + 1,
+        short: s.id.slice(0, 6),
+        gender: s.gender,
+        filter: s.filter,
+        online: Boolean(s.ws),
+        wsState: s.ws ? s.ws.readyState : null,
+        inRoom: Boolean(s.roomId),
+        queuedFlag: Boolean(s.queued),
+        waitingSec: s.queuedAt ? Math.round((now - s.queuedAt) / 1000) : null,
+        freeMatches: s.freeMatches,
+        credits: s.credits,
+        blocked: s.blocked.size,
+        country: s.country
+      };
+    })
+  });
 });
 
 app.get('/api/admin/state', requireAdmin, (req, res) => {
@@ -551,6 +609,7 @@ function handle(s, m) {
       dequeue(s.id);
       queue.push(s.id);
       s.queued = true;
+      s.queuedAt = Date.now();
       send(s.ws, { type: 'queued', position: queue.length });
       broadcastQueue();
       console.log('[join]', s.id.slice(0,4), 'gender=' + s.gender, 'filter=' + s.filter, 'free=' + s.freeMatches, 'credits=' + s.credits, 'queue=' + queue.length);
@@ -566,6 +625,7 @@ function handle(s, m) {
     case 'msg': {
       const room = s.roomId ? rooms.get(s.roomId) : null;
       if (!room) { send(s.ws, { type: 'error', code: 'no_room', text: 'مفيش شات شغال' }); return; }
+      counters.messages += 1;
       const now = Date.now();
       if (now - s.lastMsgAt < 250) return;
       s.lastMsgAt = now;
