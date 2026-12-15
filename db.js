@@ -159,6 +159,15 @@ async function communityMessages(id, limit) {
   return r ? r.rows.reverse() : null;
 }
 
+async function recentCommunityMessages(limit) {
+  const r = await q('select id, community, username, body, created_at from community_messages order by id desc limit $1', [limit || 50]);
+  return r ? r.rows : null;
+}
+async function deleteCommunityMessage(id) {
+  const r = await q('delete from community_messages where id = $1', [id]);
+  return Boolean(r && r.rowCount);
+}
+
 async function getProfile(sid) {
   const r = await q('select username, bio, interests, avatar, privacy from profiles where sid=$1', [sid]);
   return r && r.rows[0] ? r.rows[0] : null;
@@ -172,4 +181,5 @@ async function saveProfile(sid, p) {
 }
 
 module.exports = { init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
-  listCommunities, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages, isReady: () => ok };
+  listCommunities, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
+  recentCommunityMessages, deleteCommunityMessage, isReady: () => ok };

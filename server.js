@@ -535,9 +535,12 @@ app.get('/api/admin/queue', requireAdmin, (req, res) => {
   });
 });
 
-app.get('/api/admin/state', requireAdmin, (req, res) => {
+app.get('/api/admin/state', requireAdmin, async (req, res) => {
   const now = Date.now();
   const all = [...sessions.values()];
+  const t = await db.totals();
+  const comms = await db.listCommunities('');
+  const recentCommunity = await db.recentCommunityMessages(60);
   res.json({
     now,
     uptimeSec: Math.round(process.uptime()),
@@ -572,6 +575,15 @@ app.get('/api/admin/state', requireAdmin, (req, res) => {
       targetId: r.targetId, roomId: r.roomId
     })),
     banned: [...banned].map(id => id.slice(0, 6)),
+    db: t ? {
+      visitors: Number(t.visitors), matches: Number(t.matches), messages: Number(t.messages),
+      reports: Number(t.reports), bans: Number(t.bans),
+      visitors24h: Number(t.visitors_24h), matches24h: Number(t.matches_24h), messages24h: Number(t.messages_24h)
+    } : null,
+    communities: comms ? comms.map(c => ({ id: c.id, name: c.name, members: Number(c.members) })) : null,
+    communityMessages: recentCommunity ? recentCommunity.map(m => ({
+      id: String(m.id), community: m.community, name: m.username, body: m.body, at: m.created_at
+    })) : null,
     rooms: [...rooms.values()].slice(-30).map(r => ({
       id: r.id,
       kind: r.kind,
@@ -593,6 +605,15 @@ app.post('/api/admin/ban', requireAdmin, (req, res) => {
   send(s.ws, { type: 'fatal', error: 'banned' });
   try { s.ws && s.ws.close(); } catch (_) {}
   res.json({ ok: true, banned: banned.size });
+});
+
+app.post('/api/admin/delete-community-message', requireAdmin, async (req, res) => {
+  const id = String((req.body && req.body.id) || '');
+  const okDel = await db.deleteCommunityMessage(id);
+  const comm = String((req.body && req.body.community) || '');
+  const bucket = communityState.get(comm);
+  if (bucket) bucket.msgs = bucket.msgs.filter(m => String(m.id) !== id);
+  res.json({ ok: Boolean(okDel) });
 });
 
 app.post('/api/admin/kick', requireAdmin, (req, res) => {

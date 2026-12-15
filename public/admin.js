@@ -79,6 +79,27 @@ function render(d) {
   $('#sRooms').textContent = d.stats.rooms;
   $('#sReports').textContent = d.stats.reports;
   $('#sBanned').textContent = d.stats.banned;
+  if (d.db) {
+    $('#sVisitors').textContent = d.db.visitors;
+    $('#sActive').textContent = d.db.visitors24h;
+    $('#sMatches').textContent = d.db.matches;
+    $('#sMessages').textContent = d.db.messages;
+  }
+  $('#sCommunities').textContent = d.communities ? d.communities.length : 0;
+  $('#communityList').innerHTML = d.communities && d.communities.length
+    ? d.communities.map(c => `<div class="card"><div class="row1"><div><b>${esc(c.name)}</b>
+        <div class="meta">${c.members} عضو</div></div></div></div>`).join('')
+    : '<div class="empty">مفيش مجتمعات</div>';
+  $('#communityMsgs').innerHTML = d.communityMessages && d.communityMessages.length
+    ? d.communityMessages.map(m => `<div class="card"><div class="row1">
+        <div><span class="reason">${esc(m.name || '')}</span>
+          <div class="meta">${esc(m.community)} · ${ago(new Date(m.at).getTime())}</div>
+          <div>${esc(m.body)}</div>
+        </div>
+        <div class="dash-actions">
+          <button class="btn danger tiny" data-delcomm="${esc(m.id)}" data-comm="${esc(m.community)}">حذف الرسالة</button>
+        </div></div></div>`).join('')
+    : '<div class="empty">مفيش رسائل مجتمعات لسه</div>';
   $('#lastUpdate').textContent = 'آخر تحديث: ' + new Date().toLocaleTimeString('ar-EG');
 
   const tb = $('#usersTable tbody');

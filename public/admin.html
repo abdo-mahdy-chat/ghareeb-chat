@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0b0f14">
+<meta name="theme-color" content="#111214">
 <meta name="robots" content="noindex, nofollow">
 <title>لوحة تحكم غريب — ABDO MAHDY</title>
 <link rel="stylesheet" href="/style.css">
@@ -37,6 +37,11 @@
   <section id="dash" class="hidden">
     <div class="stats-grid">
       <div class="stat"><span id="sOnline">0</span><small>متصل الآن</small></div>
+      <div class="stat"><span id="sVisitors">0</span><small>إجمالي الزوار</small></div>
+      <div class="stat"><span id="sActive">0</span><small>زوار ٢٤ ساعة</small></div>
+      <div class="stat"><span id="sMatches">0</span><small>إجمالي المطابقات</small></div>
+      <div class="stat"><span id="sMessages">0</span><small>إجمالي الرسائل</small></div>
+      <div class="stat"><span id="sCommunities">0</span><small>المجتمعات</small></div>
       <div class="stat"><span id="sQueue">0</span><small>في الطابور</small></div>
       <div class="stat"><span id="sRooms">0</span><small>غرف شغالة</small></div>
       <div class="stat"><span id="sReports">0</span><small>بلاغات</small></div>
@@ -66,7 +71,13 @@
     <div id="bannedList" class="list"></div>
 
     <p class="note">كل البيانات دي في ذاكرة السيرفر: أي إعادة تشغيل أو نوم للخدمة بيمسح البلاغات والحظر والرسايل.</p>
-  </section>
+  
+    <h2>المجتمعات</h2>
+    <div id="communityList" class="cards"></div>
+
+    <h2>آخر رسائل المجتمعات</h2>
+    <div id="communityMsgs" class="cards"></div>
+</section>
 
   <div class="toast" id="toast"></div>
 </div>
