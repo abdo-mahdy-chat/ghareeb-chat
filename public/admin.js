@@ -13,6 +13,33 @@ const api = async (url, body) => {
 };
 
 let timer = null;
+let visitorTimer = null;
+let lastVisitorSeen = Date.now();   // بنبدأ من دلوقتي: التنبيه للزوار اللي بيدخلوا بعد فتح اللوحة
+let soundOn = true;
+let audioCtx = null;
+
+function beep() {
+  if (!soundOn) return;
+  try {
+    if (!audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      audioCtx = new Ctx();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const t0 = audioCtx.currentTime;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(880, t0);
+    o.frequency.setValueAtTime(1180, t0 + 0.12);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.18, t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(t0); o.stop(t0 + 0.36);
+  } catch (_) {}
+}
 
 function toast(msg) {
   const t = $('#toast');
@@ -44,9 +71,39 @@ function showDash(on) {
 function startTimer() {
   if (timer) clearInterval(timer);
   timer = setInterval(refresh, 5000);
+  if (visitorTimer) clearInterval(visitorTimer);
+  lastVisitorSeen = Date.now();
+  checkVisitors();
+  visitorTimer = setInterval(checkVisitors, 4000);
+}
+
+async function checkVisitors() {
+  try {
+    const r = await fetch('/api/admin/visitors?since=' + lastVisitorSeen, { cache: 'no-store' });
+    if (!r.ok) return;
+    const d = await r.json();
+    if (!d || !d.ok) return;
+    const fresh = d.newVisitors || [];
+    if (!fresh.length) return;
+    lastVisitorSeen = Math.max(...fresh.map(v => v.at));
+    fresh.forEach(v => {
+      toast('زائر جديد دخل الآن (' + (v.country || '??') + ')');
+    });
+    beep();
+    if (fresh.length > 1) toast('زائر جديد دخل الآن ×' + fresh.length);
+  } catch (_) {}
+}
+
+function initSound() {
+  const btn = document.getElementById('btnSound');
+  if (!btn) return;
+  const paint = () => { btn.textContent = soundOn ? 'الصوت: شغال' : 'الصوت: مقفول'; };
+  paint();
+  btn.onclick = () => { soundOn = !soundOn; paint(); if (soundOn) beep(); };
 }
 
 async function login(password) {
+  if (!audioCtx) beep();   // فتح الصوت بعد أول ضغطة من المستخدم
   const { ok, data, status } = await api('/api/admin/login', { password });
   if (ok) {
     $('#loginErr').textContent = '';
@@ -195,3 +252,5 @@ $('#btnLogout').onclick = async () => {
     startTimer();
   }
 })();
+
+initSound();

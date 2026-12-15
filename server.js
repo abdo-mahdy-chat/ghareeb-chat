@@ -51,6 +51,8 @@ const tokens = new Map();       // token -> session id
 const queue = [];               // session ids waiting for a random match
 const rooms = new Map();        // roomId -> room
 const counters = { matches: 0, messages: 0, visitors: 0, startedAt: Date.now() };
+const recentVisitors = [];      // آخر الزوار: { at, country, short }
+let lastVisitorAt = 0;
 const privateRooms = new Map(); // code -> {code, hostId, guestId, roomId, createdAt}
 const reports = [];             // {id, at, byId, targetId, reason}
 const banned = new Set();       // session ids banned by the admin
@@ -383,7 +385,13 @@ app.post('/api/session', (req, res) => {
   // جلسات الاختبار بس هي اللي بتتستبعد. فتح لوحة الإدارة في نفس المتصفح مينفعش يخفّي صاحب الموقع من العدادات.
   if (isTest) { s.internal = true; s.testFlag = true; }
   else if (!s.testFlag) s.internal = false;
-  if (created && !s.internal) { counters.visitors += 1; db.trackVisitor(s.id, s.country); }
+  if (created && !s.internal) {
+    counters.visitors += 1;
+    lastVisitorAt = Date.now();
+    recentVisitors.push({ at: lastVisitorAt, country: s.country || '??', short: s.id.slice(0, 6) });
+    while (recentVisitors.length > 100) recentVisitors.shift();
+    db.trackVisitor(s.id, s.country);
+  }
   if (created) {
     if (override && /^[A-Za-z]{2}$/.test(override)) {
       s.country = override.toUpperCase();
@@ -549,6 +557,26 @@ app.post('/api/admin/logout', requireAdmin, (req, res) => {
   if (t) adminTokens.delete(t);
   res.setHeader('Set-Cookie', 'gh_admin=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
   res.json({ ok: true });
+});
+
+/* زوار جدد: endpoint خفيف للمراقبة من برّه (كوكي الأدمن أو باسورد) */
+app.get('/api/admin/visitors', (req, res) => {
+  const pw = String(req.query.password || req.headers['x-admin-password'] || '');
+  const authed = Boolean(adminToken(req)) || (ADMIN_PASSWORD && pw && pw === ADMIN_PASSWORD);
+  if (!authed) return res.status(401).json({ ok: false, error: 'unauthorized' });
+  const since = Number(req.query.since) || 0;
+  const fresh = recentVisitors.filter(v => v.at > since);
+  res.set('cache-control', 'no-store');
+  res.json({
+    ok: true,
+    total: counters.visitors,
+    lastAt: lastVisitorAt || null,
+    lastAtISO: lastVisitorAt ? new Date(lastVisitorAt).toISOString() : null,
+    online: onlineCount(),
+    queue: queueCount(),
+    newVisitors: fresh.map(v => ({ at: v.at, atISO: new Date(v.at).toISOString(), country: v.country })),
+    recent: recentVisitors.slice(-10).map(v => ({ at: v.at, atISO: new Date(v.at).toISOString(), country: v.country }))
+  });
 });
 
 app.get('/api/admin/queue', requireAdmin, (req, res) => {
