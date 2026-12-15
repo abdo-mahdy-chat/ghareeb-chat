@@ -18,7 +18,11 @@ const tokens = new Map();       // token -> session id
 const queue = [];               // session ids waiting for a random match
 const rooms = new Map();        // roomId -> room
 const privateRooms = new Map(); // code -> {code, hostId, guestId, roomId, createdAt}
-const reports = [];             // {at, byId, targetId, reason}
+const reports = [];             // {id, at, byId, targetId, reason}
+const banned = new Set();       // session ids banned by the admin
+const adminTokens = new Set();  // live admin session tokens
+const loginAttempts = new Map();// ip -> {count, resetAt}
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 
 const COUNTRIES = {
   EG: 'مصر', SA: 'السعودية', AE: 'الإمارات', KW: 'الكويت', QA: 'قطر', BH: 'البحرين',
@@ -269,6 +273,133 @@ app.get('/api/private/:code', (req, res) => {
   res.json({ ok: true, full: Boolean(pr.guestId && pr.hostId && pr.roomId), waiting: Boolean(pr.hostId && !pr.guestId) });
 });
 
+
+/* ------------------------------------------------------------------ admin */
+function safeEq(a, b) {
+  const A = Buffer.from(String(a)), B = Buffer.from(String(b));
+  if (A.length !== B.length) return false;
+  return crypto.timingSafeEqual(A, B);
+}
+
+function adminToken(req) {
+  const c = req.headers.cookie || '';
+  const m = c.match(/gh_admin=([a-f0-9]{48})/);
+  return m && adminTokens.has(m[1]) ? m[1] : null;
+}
+
+function requireAdmin(req, res, next) {
+  if (!adminToken(req)) return res.status(401).json({ error: 'unauthorized' });
+  next();
+}
+
+app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
+
+app.post('/api/admin/login', (req, res) => {
+  if (!ADMIN_PASSWORD) return res.status(503).json({ error: 'not_configured' });
+  const ip = clientIp(req) || 'unknown';
+  const now = Date.now();
+  const rec = loginAttempts.get(ip) || { count: 0, resetAt: now + 10 * 60 * 1000 };
+  if (now > rec.resetAt) { rec.count = 0; rec.resetAt = now + 10 * 60 * 1000; }
+  if (rec.count >= 8) return res.status(429).json({ error: 'too_many' });
+  const pass = String((req.body && req.body.password) || '');
+  if (!pass || !safeEq(pass, ADMIN_PASSWORD)) {
+    rec.count += 1;
+    loginAttempts.set(ip, rec);
+    return res.status(401).json({ error: 'bad_password' });
+  }
+  rec.count = 0;
+  loginAttempts.set(ip, rec);
+  const token = crypto.randomBytes(24).toString('hex');
+  adminTokens.add(token);
+  const secure = req.secure || (req.headers['x-forwarded-proto'] || '').includes('https');
+  res.setHeader('Set-Cookie', `gh_admin=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${secure ? '; Secure' : ''}`);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/logout', requireAdmin, (req, res) => {
+  const t = adminToken(req);
+  if (t) adminTokens.delete(t);
+  res.setHeader('Set-Cookie', 'gh_admin=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/state', requireAdmin, (req, res) => {
+  const now = Date.now();
+  const all = [...sessions.values()];
+  res.json({
+    now,
+    uptimeSec: Math.round(process.uptime()),
+    stats: {
+      online: all.filter(s => s.ws).length,
+      sessions: all.length,
+      queue: queue.length,
+      rooms: rooms.size,
+      reports: reports.length,
+      banned: banned.size
+    },
+    users: all
+      .filter(s => s.ws || banned.has(s.id))
+      .map(s => ({
+        id: s.id,
+        short: s.id.slice(0, 6),
+        country: s.country,
+        gender: s.gender,
+        online: Boolean(s.ws),
+        state: s.roomId ? 'chat' : (s.queued ? 'queue' : 'idle'),
+        roomId: s.roomId,
+        credits: s.credits,
+        banned: banned.has(s.id)
+      }))
+      .sort((a, b) => Number(b.online) - Number(a.online)),
+    reports: reports.slice(-100).reverse().map(r => ({
+      id: r.id, at: r.at, reason: r.reason,
+      by: r.byId.slice(0, 6), target: r.targetId.slice(0, 6),
+      targetId: r.targetId, roomId: r.roomId
+    })),
+    banned: [...banned].map(id => id.slice(0, 6)),
+    rooms: [...rooms.values()].slice(-30).map(r => ({
+      id: r.id,
+      kind: r.kind,
+      ageSec: Math.round((now - r.createdAt) / 1000),
+      a: r.a.slice(0, 6), b: r.b.slice(0, 6),
+      msgs: r.msgs.map(m => ({ id: m.id, from: m.from.slice(0, 6), text: m.text, ts: m.ts }))
+    }))
+  });
+});
+
+app.post('/api/admin/ban', requireAdmin, (req, res) => {
+  const id = String((req.body && req.body.sessionId) || '');
+  const s = sessions.get(id);
+  if (!s) return res.status(404).json({ error: 'not_found' });
+  banned.add(id);
+  dequeue(id);
+  if (s.roomId) endRoom(s.roomId, 'blocked', id);
+  send(s.ws, { type: 'fatal', error: 'banned' });
+  try { s.ws && s.ws.close(); } catch (_) {}
+  res.json({ ok: true, banned: banned.size });
+});
+
+app.post('/api/admin/unban', requireAdmin, (req, res) => {
+  const id = String((req.body && req.body.sessionId) || '');
+  banned.delete(id);
+  res.json({ ok: true, banned: banned.size });
+});
+
+app.post('/api/admin/delete-message', requireAdmin, (req, res) => {
+  const roomId = String((req.body && req.body.roomId) || '');
+  const msgId = String((req.body && req.body.msgId) || '');
+  const room = rooms.get(roomId);
+  if (!room) return res.status(404).json({ error: 'no_room' });
+  const idx = room.msgs.findIndex(m => m.id === msgId);
+  if (idx === -1) return res.status(404).json({ error: 'no_message' });
+  room.msgs.splice(idx, 1);
+  for (const sid of [room.a, room.b]) {
+    const u = sessions.get(sid);
+    if (u) send(u.ws, { type: 'msgDeleted', id: msgId });
+  }
+  res.json({ ok: true });
+});
+
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
@@ -278,6 +409,7 @@ wss.on('connection', (ws, req) => {
   const s = token ? sessions.get(tokens.get(token)) : null;
   if (!s) { send(ws, { type: 'fatal', error: 'unknown_session' }); ws.close(); return; }
 
+  if (banned.has(s.id)) { send(ws, { type: 'fatal', error: 'banned' }); ws.close(); return; }
   if (s.ws && s.ws !== ws) { try { s.ws.close(); } catch (_) {} }
   s.ws = ws;
   send(ws, { type: 'ready', state: stateOf(s), sessionId: s.id });
@@ -319,6 +451,10 @@ function handle(s, m) {
       break;
     }
     case 'join': {
+      if (banned.has(s.id)) {
+        send(s.ws, { type: 'error', code: 'banned', text: 'الحساب ده محظور من الإدارة' });
+        return;
+      }
       if (s.roomId) endRoom(s.roomId, 'left', s.id);
       s.filter = ['m', 'f'].includes(m.filter) ? m.filter : 'any';
       if (!s.gender && s.filter !== 'any') {
@@ -353,10 +489,11 @@ function handle(s, m) {
       if (!text) return;
       const otherId = room.a === s.id ? room.b : room.a;
       const other = sessions.get(otherId);
-      room.msgs.push({ from: s.id, text, ts: now });
+      const mid = crypto.randomBytes(4).toString('hex');
+      room.msgs.push({ id: mid, from: s.id, text, ts: now });
       if (room.msgs.length > 200) room.msgs.shift();
-      send(s.ws, { type: 'msg', text, mine: true, ts: now });
-      if (other) send(other.ws, { type: 'msg', text, mine: false, ts: now });
+      send(s.ws, { type: 'msg', id: mid, text, mine: true, ts: now });
+      if (other) send(other.ws, { type: 'msg', id: mid, text, mine: false, ts: now });
       break;
     }
     case 'typing': {
@@ -377,7 +514,11 @@ function handle(s, m) {
       const room = s.roomId ? rooms.get(s.roomId) : null;
       if (!room) return;
       const otherId = room.a === s.id ? room.b : room.a;
-      reports.push({ at: Date.now(), byId: s.id, targetId: otherId, reason: String(m.reason || '').slice(0, 60) });
+      reports.push({
+        id: crypto.randomBytes(4).toString('hex'),
+        at: Date.now(), byId: s.id, targetId: otherId,
+        roomId: room.id, reason: String(m.reason || '').slice(0, 60)
+      });
       s.blocked.add(otherId);
       endRoom(room.id, 'reported', s.id);
       send(s.ws, { type: 'left', reason: 'reported' });

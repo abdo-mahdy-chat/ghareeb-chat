@@ -48,10 +48,11 @@ function beep() {
   } catch (_) {}
 }
 
-function addMsg(text, cls, sys) {
+function addMsg(text, cls, id) {
   const el = document.createElement('div');
   el.className = 'msg ' + cls;
   el.textContent = text;
+  if (id) el.dataset.id = id;
   const box = $('#messages');
   box.appendChild(el);
   box.scrollTop = box.scrollHeight;
@@ -142,7 +143,7 @@ function onEvent(m) {
       $('#messages').innerHTML = '';
       $('#typing').classList.remove('on');
       addMsg('اتوصلتوا. قول أهلاً', 'sys');
-      (m.history || []).forEach(x => addMsg(x.text, x.from === m.selfId ? 'me' : 'them'));
+      (m.history || []).forEach(x => addMsg(x.text, x.from === m.selfId ? 'me' : 'them', x.id));
       show('chat');
       $('#msgInput').focus();
       break;
@@ -150,9 +151,15 @@ function onEvent(m) {
 
     case 'msg':
       $('#typing').classList.remove('on');
-      addMsg(m.text, m.mine ? 'me' : 'them');
+      addMsg(m.text, m.mine ? 'me' : 'them', m.id);
       if (!m.mine) beep();
       break;
+
+    case 'msgDeleted': {
+      const el = document.querySelector(`#messages .msg[data-id="${m.id}"]`);
+      if (el) el.remove();
+      break;
+    }
 
     case 'typing':
       $('#typing').classList.toggle('on', Boolean(m.on));

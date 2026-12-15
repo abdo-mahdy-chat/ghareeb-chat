@@ -1,0 +1,163 @@
+'use strict';
+
+const $ = s => document.querySelector(s);
+const api = async (url, body) => {
+  const r = await fetch(url, body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  let data = {};
+  try { data = await r.json(); } catch (_) {}
+  return { ok: r.ok, status: r.status, data };
+};
+
+let timer = null;
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('on'), 2400);
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function ago(ts) {
+  const s = Math.round((Date.now() - ts) / 1000);
+  if (s < 60) return `قبل ${s} ث`;
+  if (s < 3600) return `قبل ${Math.round(s / 60)} د`;
+  return `قبل ${Math.round(s / 3600)} س`;
+}
+
+const genderAr = g => (g === 'm' ? 'ولد' : g === 'f' ? 'بنت' : '—');
+const stateAr = s => ({ chat: 'في شات', queue: 'في الطابور', idle: 'مستني' }[s] || s);
+
+function showDash(on) {
+  $('#dash').classList.toggle('hidden', !on);
+  $('#loginBox').classList.toggle('hidden', on);
+}
+
+async function login(password) {
+  const { ok, data, status } = await api('/api/admin/login', { password });
+  if (ok) {
+    $('#loginErr').textContent = '';
+    showDash(true);
+    refresh();
+    return;
+  }
+  const msgs = {
+    bad_password: 'كلمة السر غلط',
+    too_many: 'محاولات كتير — استنى ١٠ دقايق',
+    not_configured: 'كلمة السر مش متظبطة على السيرفر'
+  };
+  $('#loginErr').textContent = msgs[data.error] || 'دخول فشل (' + status + ')';
+}
+
+async function refresh() {
+  const { ok, status, data } = await api('/api/admin/state');
+  if (!ok) {
+    if (status === 401) { showDash(false); return; }
+    toast('مشكلة في التحديث');
+    return;
+  }
+  render(data);
+}
+
+function render(d) {
+  $('#sOnline').textContent = d.stats.online;
+  $('#sQueue').textContent = d.stats.queue;
+  $('#sRooms').textContent = d.stats.rooms;
+  $('#sReports').textContent = d.stats.reports;
+  $('#sBanned').textContent = d.stats.banned;
+  $('#lastUpdate').textContent = 'آخر تحديث: ' + new Date().toLocaleTimeString('ar-EG');
+
+  const tb = $('#usersTable tbody');
+  tb.innerHTML = d.users.length ? d.users.map(u => `
+    <tr>
+      <td><b>${esc(u.short)}</b>${u.online ? '' : ' <span class="badge">أوفلاين</span>'}</td>
+      <td>${esc(u.country)}</td>
+      <td>${genderAr(u.gender)}</td>
+      <td>${u.banned ? '<span class="badge ban">محظور</span>' : `<span class="badge ${u.state}">${stateAr(u.state)}</span>`}</td>
+      <td>${u.credits}</td>
+      <td>${u.banned
+        ? `<button class="btn tiny" data-unban="${esc(u.id)}">فك الحظر</button>`
+        : `<button class="btn danger tiny" data-ban="${esc(u.id)}">حظر</button>`}</td>
+    </tr>`).join('') : '<tr><td colspan="6" class="empty">مفيش حد متصل دلوقتي</td></tr>';
+
+  $('#reportsList').innerHTML = d.reports.length ? d.reports.map(r => `
+    <div class="card">
+      <div class="row1">
+        <div><span class="reason">${esc(r.reason)}</span>
+          <div class="meta">مبلّغ: ${esc(r.by)} · متبلّغ عليه: ${esc(r.target)} · ${ago(r.at)}</div>
+        </div>
+        <div class="dash-actions">
+          <button class="btn danger tiny" data-ban="${esc(r.targetId)}">حظر المتبلّغ عليه</button>
+        </div>
+      </div>
+    </div>`).join('') : '<div class="empty">مفيش بلاغات</div>';
+
+  $('#roomsList').innerHTML = d.rooms.length ? d.rooms.slice().reverse().map(r => `
+    <div class="card">
+      <div class="row1">
+        <div class="meta">غرفة ${esc(r.a)} ↔ ${esc(r.b)} · ${r.kind === 'private' ? 'خاصة' : 'عشوائية'} · بدأت ${r.ageSec} ث</div>
+      </div>
+      ${r.msgs.length ? r.msgs.map(m => `
+        <div class="msg-line">
+          <span class="meta">${esc(m.from)}</span>
+          <span class="txt">${esc(m.text)}</span>
+          <button class="btn danger tiny" data-del="${esc(r.id)}|${esc(m.id)}">حذف</button>
+        </div>`).join('') : '<div class="empty">مفيش رسايل</div>'}
+    </div>`).join('') : '<div class="empty">مفيش غرف شغالة</div>';
+
+  $('#bannedList').innerHTML = d.banned.length
+    ? d.banned.map(b => `<div class="card"><div class="row1"><b>${esc(b)}</b>
+        <button class="btn tiny" data-unbanfull="${esc(b)}">فك الحظر</button></div></div>`).join('')
+    : '<div class="empty">مفيش محظورين</div>';
+}
+
+document.addEventListener('click', async e => {
+  const ban = e.target.closest('[data-ban]');
+  const unban = e.target.closest('[data-unban]');
+  const del = e.target.closest('[data-del]');
+  if (ban) {
+    const id = ban.dataset.ban;
+    if (!confirm('تحظر المستخدم ده وتقفل الشات بتاعه؟')) return;
+    const { ok, data } = await api('/api/admin/ban', { sessionId: id });
+    toast(ok ? 'اتحظر' : 'مش لاقي المستخدم');
+    refresh();
+  } else if (unban) {
+    await api('/api/admin/unban', { sessionId: unban.dataset.unban });
+    toast('اتفك الحظر');
+    refresh();
+  } else if (del) {
+    const [roomId, msgId] = del.dataset.del.split('|');
+    const { ok } = await api('/api/admin/delete-message', { roomId, msgId });
+    toast(ok ? 'الرسالة اتحذفت من الطرفين' : 'الرسالة مش موجودة');
+    refresh();
+  }
+});
+
+$('#loginForm').addEventListener('submit', e => {
+  e.preventDefault();
+  login($('#passInput').value);
+});
+
+$('#btnRefresh').onclick = refresh;
+$('#btnLogout').onclick = async () => {
+  await api('/api/admin/logout', {});
+  showDash(false);
+  if (timer) clearInterval(timer);
+};
+
+(async () => {
+  const { ok } = await api('/api/admin/state');
+  showDash(ok);
+  if (ok) {
+    refresh();
+    timer = setInterval(refresh, 5000);
+  }
+})();

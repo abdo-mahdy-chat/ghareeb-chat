@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0f14">
+<meta name="robots" content="noindex, nofollow">
+<title>لوحة تحكم غريب — ABDO MAHDY</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/admin.css">
+</head>
+<body class="admin">
+<div id="app">
+
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span><span class="site-name">غريب</span>
+      <span class="admin-tag">لوحة التحكم</span>
+    </div>
+    <a class="credit" href="https://www.facebook.com/people/ABDO-MAHDY-%D8%AF%D9%8A%D8%B2%D8%A7%D9%8A%D9%86-%D9%88%D9%85%D9%88%D9%86%D8%AA%D8%A7%D8%AC/61597645493950/" target="_blank" rel="noopener">
+      <span class="credit-mark">AM</span>
+      <span class="credit-txt"><b>ABDO MAHDY</b><i>عبده مهدي</i></span>
+    </a>
+  </header>
+
+  <!-- login -->
+  <section id="loginBox" class="panel-login">
+    <h1>دخول الإدارة</h1>
+    <p class="sub">الصفحة دي لصاحب الموقع بس. اكتب كلمة السر.</p>
+    <form id="loginForm">
+      <input id="passInput" type="password" placeholder="كلمة السر" autocomplete="current-password" required>
+      <button class="btn primary big" type="submit">دخول</button>
+    </form>
+    <p class="err" id="loginErr"></p>
+  </section>
+
+  <!-- dashboard -->
+  <section id="dash" class="hidden">
+    <div class="stats-grid">
+      <div class="stat"><span id="sOnline">0</span><small>متصل الآن</small></div>
+      <div class="stat"><span id="sQueue">0</span><small>في الطابور</small></div>
+      <div class="stat"><span id="sRooms">0</span><small>غرف شغالة</small></div>
+      <div class="stat"><span id="sReports">0</span><small>بلاغات</small></div>
+      <div class="stat"><span id="sBanned">0</span><small>محظورين</small></div>
+    </div>
+
+    <div class="dash-head">
+      <h2>المتواجدون دلوقتي</h2>
+      <div class="dash-actions">
+        <span class="muted" id="lastUpdate">—</span>
+        <button class="btn ghost small" id="btnRefresh">تحديث</button>
+        <button class="btn ghost small" id="btnLogout">خروج</button>
+      </div>
+    </div>
+    <div class="table-wrap"><table id="usersTable">
+      <thead><tr><th>المستخدم</th><th>البلد</th><th>النوع</th><th>الحالة</th><th>كردت</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+
+    <h2>البلاغات</h2>
+    <div id="reportsList" class="list"></div>
+
+    <h2>الغرف والرسايل</h2>
+    <div id="roomsList" class="list"></div>
+
+    <h2>المحظورون</h2>
+    <div id="bannedList" class="list"></div>
+
+    <p class="note">كل البيانات دي في ذاكرة السيرفر: أي إعادة تشغيل أو نوم للخدمة بيمسح البلاغات والحظر والرسايل.</p>
+  </section>
+
+  <div class="toast" id="toast"></div>
+</div>
+<script src="/admin.js"></script>
+</body>
+</html>
