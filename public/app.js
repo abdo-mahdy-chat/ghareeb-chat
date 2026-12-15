@@ -14,6 +14,7 @@ let chosenFilter = localStorage.getItem('rc_filter') || 'any';
 let typingTimer = null;
 let typingActive = false;
 let replaced = false;      // نفس الجلسة اتفتحت في مكان تاني
+let requeueTimer = null;   // عدّاد الرجوع للطابور بعد ما الشات يقفل
 let privateWait = false;   // مستنيين حد يدخل غرفة خاصة بلينك
 
 /* ------------------------------------------------------------- helpers */
@@ -31,6 +32,31 @@ function show(name) {
 
 function openModal(id) { $(id).classList.add('on'); }
 function closeModals() { $$('.modal').forEach(m => m.classList.remove('on')); }
+
+function canAutoJoin() {
+  if (replaced || privateWait || roomId) return false;
+  if (!state) return false;
+  if (state.banned) return false;
+  return state.freeMatches > 0 || state.credits >= 5;
+}
+
+function startRequeue(sec) {
+  clearInterval(requeueTimer);
+  let n = sec;
+  const tick = () => {
+    if (n <= 0) { clearInterval(requeueTimer); requeueTimer = null; autoJoin(); return; }
+    toast(`هنوصلك بحد تاني خلال ${n}…`, 1100);
+    n -= 1;
+  };
+  tick();
+  requeueTimer = setInterval(tick, 1000);
+}
+
+function autoJoin() {
+  if (!canAutoJoin()) return;
+  show('queue');
+  wsSend({ type: 'join', filter: chosenFilter });
+}
 
 function wsSend(obj) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
@@ -150,10 +176,8 @@ function onEvent(m) {
       state = m.state;
       renderState();
       if (typeof m.online === 'number') $('#onlineCount').textContent = m.online;
-      // لو الاتصال اتقطع وإحنا في الطابور، نرجع نستنى من جديد
-      if (!roomId && !privateWait && $('#screen-queue').classList.contains('active')) {
-        wsSend({ type: 'join', filter: chosenFilter });
-      }
+      // دخول تلقائي للطابور أول ما الموقع يفتح أو الاتصال يرجع
+      autoJoin();
       if (pendingRoom) {
         wsSend({ type: 'joinPrivate', code: pendingRoom });
         pendingRoom = null;
@@ -163,6 +187,7 @@ function onEvent(m) {
 
     case 'online':
       $('#onlineCount').textContent = m.count;
+      $('#queueOnline').textContent = m.count;
       break;
 
     case 'state':
@@ -172,10 +197,11 @@ function onEvent(m) {
 
     case 'queued':
       show('queue');
+      if (typeof m.position === 'number') $('#queueWaiting').textContent = m.position;
       break;
 
     case 'queueCount':
-      $('#queueCount').textContent = m.count;
+      $('#queueWaiting').textContent = m.count;
       break;
 
     case 'cancelled':
@@ -195,9 +221,8 @@ function onEvent(m) {
     case 'matched': {
       roomId = m.roomId;
       privateWait = false;
-      const flag = m.partner.flag || '';
       const city = m.partner.city ? `<span class="partner-city">${m.partner.city}</span>` : '';
-      $('#partnerName').innerHTML = `${flag} ${m.partner.name}${city}`;
+      $('#partnerName').innerHTML = `${m.partner.name}${city}`;
       $('#onlineDot').classList.remove('off');
       $('#messages').innerHTML = '';
       $('#typing').classList.remove('on');
@@ -236,7 +261,7 @@ function onEvent(m) {
       roomId = null;
       $('#onlineDot').classList.add('off');
       addMsg(labels[m.reason] || 'الشات اتقفل', 'sys');
-      setTimeout(() => show('home'), 1400);
+      setTimeout(() => { show('home'); startRequeue(3); }, 1400);
       break;
     }
 
@@ -244,6 +269,7 @@ function onEvent(m) {
       roomId = null;
       privateWait = false;
       show('home');
+      if (m.reason === 'skipped') startRequeue(3);
       break;
 
     case 'error':
@@ -322,6 +348,7 @@ $('#filterChips').addEventListener('click', e => {
 });
 
 $('#btnStart').onclick = () => {
+  clearInterval(requeueTimer); requeueTimer = null;
   if (chosenFilter !== 'any' && !localStorage.getItem('rc_gender')) {
     toast('اختار "أنا" الأول عشان الفلتر يشتغل');
     return;
@@ -331,6 +358,7 @@ $('#btnStart').onclick = () => {
 };
 
 $('#btnCancel').onclick = () => {
+  clearInterval(requeueTimer); requeueTimer = null;
   wsSend({ type: 'cancel' });
   show('home');
 };
@@ -415,7 +443,7 @@ $('#btnPassport').onclick = () => {
     <p>العدّ ده بيتحفظ على جهازك بس، وبيزيد لما تتوصل بحد من بلد جديد.</p>`);
 };
 
-$('#btnPrivate').onclick = () => wsSend({ type: 'createPrivate' });
+$('#btnPrivate').onclick = () => { clearInterval(requeueTimer); requeueTimer = null; wsSend({ type: 'createPrivate' }); };
 $('#linkPrivate').onclick = () => wsSend({ type: 'createPrivate' });
 $('#linkPassport').onclick = () => $('#btnPassport').click();
 $('#linkInvite').onclick = () => $('#btnInvite').click();
