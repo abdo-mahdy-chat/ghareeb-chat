@@ -66,6 +66,9 @@ const banned = new Set();       // session ids banned by the admin
 const adminTokens = new Set();  // live admin session tokens
 const loginAttempts = new Map();// ip -> {count, resetAt}
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+// IPs بتاعة أدوات المراقبة/المتصفح السحابي: ممنوع تعمل جلسة أو تتحسب زائر
+const TOOL_IPS = String(process.env.TOOL_IPS || '9.236.83.254')
+  .split(',').map(x => x.trim()).filter(Boolean);
 
 /* ---------------- إشعارات Web Push ---------------- */
 const VAPID_PUBLIC = process.env.VAPID_PUBLIC_KEY || '';
@@ -454,6 +457,10 @@ app.post('/api/session', (req, res) => {
   const override = (req.body && req.body.country) || null;
   const ua = String(req.headers['user-agent'] || '');
   const controlCenter = /ABDE[-_ ]?MAHDY[-_ ]?CONTROL[-_ ]?CENTER/i.test(ua);
+  const ipNow = clientIp(req) || '';
+  if (TOOL_IPS.includes(ipNow)) {
+    return res.status(403).json({ ok: false, error: 'no_session' });
+  }
   const pageMarker = Boolean((req.body && req.body.page) || req.query.page || req.headers['x-ghareeb-page']);
   const browserLike = Boolean(req.headers['sec-fetch-mode'] || req.headers['sec-ch-ua']);
   // مفيش جلسة ولا عدّ زائر إلا لتحميل صفحة من متصفح حقيقي.
