@@ -1330,6 +1330,19 @@ function handle(s, m) {
       broadcastVoice(id);
       break;
     }
+    case 'voiceMuteAll': {
+      const id = String(m.id || '');
+      const r = voiceRoom(id, false);
+      if (!r || r.host !== s.id) return;
+      for (const sid of r.members) {
+        if (sid === r.host) continue;
+        r.muted.set(sid, true);
+        const ts = sessions.get(sid);
+        if (ts && ts.ws) send(ts.ws, { type: 'voiceMutedByHost', id, muted: true });
+      }
+      broadcastVoice(id);
+      break;
+    }
     case 'voiceKick': {
       const id = String(m.id || '');
       const r = voiceRoom(id, false);

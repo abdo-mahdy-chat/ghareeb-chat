@@ -837,7 +837,7 @@ function renderStage() {
         const row = document.createElement('div');
         row.className = 'req';
         row.innerHTML = '<span></span><span class="acts"></span>';
-        row.querySelector('span').textContent = r.name + ' عايز يتكلم';
+        row.querySelector('span').textContent = '✋ ' + r.name + ' رفع إيده';
         const ok = document.createElement('button');
         ok.className = 'btn primary tiny'; ok.textContent = 'اقبل';
         ok.onclick = () => wsSend({ type: 'voiceApprove', id: voice.room || currentCommunity, sid: r.sid });
@@ -862,9 +862,11 @@ function voiceUi() {
     mute.textContent = voice.muted ? 'شغّل المايك' : 'اقفل المايك';
     const isHost = Boolean(voice.host && mySid && voice.host === mySid);
     if (req) {
-      if (voice.muted && !isHost) req.classList.remove('hidden');
+      if (voice.muted && !isHost) { req.classList.remove('hidden'); req.textContent = '✋ ارفع إيدك'; }
       else req.classList.add('hidden');
     }
+    const muteAll = $('#btnMuteAll');
+    if (muteAll) { if (isHost) muteAll.classList.remove('hidden'); else muteAll.classList.add('hidden'); }
     const closeBtn = $('#btnVoiceClose');
     if (closeBtn) {
       if (isHost) { closeBtn.classList.remove('hidden'); closeBtn.textContent = 'اقفل المكالمة'; }
@@ -1205,6 +1207,10 @@ $('#btnRequestSpeak') && ($('#btnRequestSpeak').onclick = () => {
   toast('طلبك اتبعت لصاحب الغرفة');
 });
 $('#btnVoiceLeave') && ($('#btnVoiceLeave').onclick = () => stopVoice(true));
+$('#btnMuteAll') && ($('#btnMuteAll').onclick = () => {
+  wsSend({ type: 'voiceMuteAll', id: voice.room || currentCommunity });
+  toast('سكّتت الكل — اقبل اللي عايز يتكلم');
+});
 $('#btnVoiceClose') && ($('#btnVoiceClose').onclick = () => {
   wsSend({ type: 'voiceClose', id: voice.room || currentCommunity });
   stopVoice(false);
