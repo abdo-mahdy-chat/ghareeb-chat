@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<title>غريب — دردشة عشوائية</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span> غريب
+      <span class="by">by <b>ABDO MAHDY</b></span>
+    </div>
+    <div class="stats">
+      <button class="pill" id="btnCredits" title="الكردت"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor" stroke="none"/></svg> <b id="credits">0</b></button>
+      <button class="pill" id="btnPassport" title="جواز السفر"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 2.5 15.3 0 18M12 3c-2.5 2.7-2.5 15.3 0 18"/></svg> <b id="ppCount">0</b></button>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- ============ home ============ -->
+    <section id="screen-home" class="screen active">
+      <h1>اتكلم مع حد غريب</h1>
+      <p class="sub">دردشة نصية مجهولة، من غير تسجيل. تدخل الطابور، نوصّلك بواحد عشوائي، ولو مش عاجبك دوس تخطي.</p>
+
+      <div class="field">
+        <label>أنا</label>
+        <div class="chips" id="genderChips">
+          <button type="button" data-g="m">ولد</button>
+          <button type="button" data-g="f">بنت</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>بدور على</label>
+        <div class="chips" id="filterChips">
+          <button type="button" data-f="any">الكل</button>
+          <button type="button" data-f="m">ولد</button>
+          <button type="button" data-f="f">بنت</button>
+        </div>
+        <div class="hint" id="filterHint">الفلتر مجاني مرتين، وبعد كده بكردت</div>
+      </div>
+
+      <button class="btn primary big" id="btnStart">ابدأ الشات</button>
+
+      <div class="row">
+        <button class="btn ghost" id="btnPrivate"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15l6-6"/><path d="M11 6l1-1a4 4 0 0 1 6 6l-1 1"/><path d="M13 18l-1 1a4 4 0 0 1-6-6l1-1"/></svg> غرفة خاصة برابط</button>
+        <button class="btn ghost" id="btnInvite"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11h16v9H4z"/><path d="M2 7h20v4H2zM12 7v13"/><path d="M12 7S9.5 3 7.5 4.5 9 7 12 7s4.5 1 2.5-2.5S12 7 12 7z"/></svg> دعوة صاحبك (+2)</button>
+      </div>
+
+      <p class="tiny">١٨+ · ممنوع أي محتوى جنسي أو إساءة. فيه بلاغ وحظر.</p>
+      <div class="owner">
+        <span class="owner-mark">AM</span>
+        <div><b>ABDO MAHDY</b><small>تصميم وتطوير</small></div>
+      </div>
+    </section>
+
+    <!-- ============ queue ============ -->
+    <section id="screen-queue" class="screen">
+      <div class="spinner"></div>
+      <h2>بندوّر على حد…</h2>
+      <p class="sub" id="queueInfo">في انتظار حد يدخل الطابور</p>
+      <button class="btn ghost" id="btnCancel">إلغاء</button>
+    </section>
+
+    <!-- ============ chat ============ -->
+    <section id="screen-chat" class="screen">
+      <div class="chatbar">
+        <div class="who">
+          <span class="online-dot" id="onlineDot"></span>
+          <span id="partnerName">غريب</span>
+        </div>
+        <div class="tools">
+          <button id="btnPin" title="تثبيت الغرفة"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5M8 3h8l-1 6 3 3v2H6v-2l3-3-1-6z"/></svg></button>
+          <button id="btnMute" title="كتم التنبيه"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 4 2 5 2 5H4s2-1 2-5"/><path d="M10 19a2 2 0 0 0 4 0"/></svg></button>
+          <button id="btnFull" title="ملء الشاشة"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 15v5h-5M15 4h5v5M9 20H4v-5"/></svg></button>
+          <button id="btnReport" title="بلاغ"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"/><path d="M12 9v5M12 17h.01"/></svg></button>
+        </div>
+      </div>
+
+      <div class="messages" id="messages"></div>
+      <div class="typing" id="typing">بيكتب…</div>
+
+      <form class="composer" id="msgForm">
+        <input id="msgInput" placeholder="اكتب رسالتك…" autocomplete="off" maxlength="1000">
+        <button type="submit" class="btn primary">إرسال</button>
+      </form>
+      <button class="btn danger" id="btnSkip">تخطي ← حد تاني</button>
+    </section>
+
+  </main>
+
+  <!-- ============ modals ============ -->
+  <div class="modal" id="modal-report">
+    <div class="sheet">
+      <h3>بلّغ عن إيه؟</h3>
+      <div class="reasons" id="reportReasons">
+        <button data-r="محتوى جنسي">محتوى جنسي</button>
+        <button data-r="إساءة أو شتائم">إساءة أو شتائم</button>
+        <button data-r="سبام أو إعلانات">سبام أو إعلانات</button>
+        <button data-r="تحرش">تحرش</button>
+        <button data-r="أقل من 18">شخص أقل من 18</button>
+      </div>
+      <button class="btn ghost" data-close>إلغاء</button>
+    </div>
+  </div>
+
+  <div class="modal" id="modal-info">
+    <div class="sheet">
+      <h3 id="infoTitle">معلومات</h3>
+      <div id="infoBody" class="info-body"></div>
+      <div class="row" id="infoActions"></div>
+      <button class="btn ghost" data-close>تمام</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

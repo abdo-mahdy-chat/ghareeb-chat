@@ -1,0 +1,364 @@
+'use strict';
+
+const $ = sel => document.querySelector(sel);
+const $$ = sel => [...document.querySelectorAll(sel)];
+
+let token = localStorage.getItem('rc_token') || null;
+let ws = null;
+let state = null;
+let roomId = null;
+let pendingRoom = null;          // private room code from ?room=
+let pinned = false;
+let muted = localStorage.getItem('rc_muted') === '1';
+let chosenFilter = localStorage.getItem('rc_filter') || 'any';
+let typingTimer = null;
+let typingActive = false;
+
+/* ------------------------------------------------------------- helpers */
+function toast(text, ms = 2600) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('on'), ms);
+}
+
+function show(name) {
+  $$('.screen').forEach(s => s.classList.toggle('active', s.id === 'screen-' + name));
+}
+
+function openModal(id) { $(id).classList.add('on'); }
+function closeModals() { $$('.modal').forEach(m => m.classList.remove('on')); }
+
+function wsSend(obj) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+}
+
+function beep() {
+  if (muted) return;
+  try {
+    const ctx = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.frequency.value = 620;
+    g.gain.value = 0.05;
+    o.connect(g); g.connect(ctx.destination);
+    o.start();
+    setTimeout(() => { o.stop(); }, 90);
+  } catch (_) {}
+}
+
+function addMsg(text, cls, sys) {
+  const el = document.createElement('div');
+  el.className = 'msg ' + cls;
+  el.textContent = text;
+  const box = $('#messages');
+  box.appendChild(el);
+  box.scrollTop = box.scrollHeight;
+  return el;
+}
+
+function renderState() {
+  if (!state) return;
+  $('#credits').textContent = state.credits;
+  $('#ppCount').textContent = state.passport.length;
+  const left = state.freeFilters;
+  $('#filterHint').textContent = left > 0
+    ? `فلتر مجاني فاضل: ${left} من 2 — وبعد كده بكردت`
+    : `الفلتر بكردت (${state.credits} متاح)`;
+}
+
+/* --------------------------------------------------------- boot + socket */
+async function boot() {
+  const params = new URLSearchParams(location.search);
+  pendingRoom = params.get('room');
+  const invite = params.get('invite');
+
+  const res = await fetch('/api/session', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token, invite })
+  });
+  const data = await res.json();
+  token = data.token;
+  localStorage.setItem('rc_token', token);
+  state = data.state;
+  if (state.gender) localStorage.setItem('rc_gender', state.gender);
+  paintChips();
+  renderState();
+  connect();
+
+  if (invite) {
+    toast('أهلاً! خدت +1 كردت من الدعوة', 3200);
+    history.replaceState({}, '', '/');
+  }
+}
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}/ws?token=${encodeURIComponent(token)}`);
+
+  ws.onmessage = ev => {
+    let m;
+    try { m = JSON.parse(ev.data); } catch (_) { return; }
+    onEvent(m);
+  };
+
+  ws.onclose = () => {
+    setTimeout(() => { if (token) connect(); }, 1500);
+  };
+}
+
+function onEvent(m) {
+  switch (m.type) {
+    case 'ready':
+      state = m.state;
+      renderState();
+      if (pendingRoom) {
+        wsSend({ type: 'joinPrivate', code: pendingRoom });
+        pendingRoom = null;
+        history.replaceState({}, '', '/');
+      }
+      break;
+
+    case 'state':
+      state = m.state;
+      renderState();
+      break;
+
+    case 'queued':
+      show('queue');
+      $('#queueInfo').textContent = 'في انتظار حد يدخل الطابور…';
+      break;
+
+    case 'cancelled':
+      show('home');
+      break;
+
+    case 'matched': {
+      roomId = m.roomId;
+      $('#partnerName').textContent = m.partner.name;
+      $('#onlineDot').classList.remove('off');
+      $('#messages').innerHTML = '';
+      $('#typing').classList.remove('on');
+      addMsg('اتوصلتوا. قول أهلاً', 'sys');
+      (m.history || []).forEach(x => addMsg(x.text, x.from === m.selfId ? 'me' : 'them'));
+      show('chat');
+      $('#msgInput').focus();
+      break;
+    }
+
+    case 'msg':
+      $('#typing').classList.remove('on');
+      addMsg(m.text, m.mine ? 'me' : 'them');
+      if (!m.mine) beep();
+      break;
+
+    case 'typing':
+      $('#typing').classList.toggle('on', Boolean(m.on));
+      break;
+
+    case 'partnerLeft': {
+      const labels = {
+        skipped: 'الطرف التاني خرج من الشات',
+        disconnected: 'الطرف التاني قفل الصفحة',
+        blocked: 'الطرف التاني حظرك',
+        reported: 'الشات اتقفل بعد البلاغ',
+        left: 'الشات اتقفل'
+      };
+      roomId = null;
+      $('#onlineDot').classList.add('off');
+      addMsg(labels[m.reason] || 'الشات اتقفل', 'sys');
+      setTimeout(() => show('home'), 1400);
+      break;
+    }
+
+    case 'left':
+      roomId = null;
+      show('home');
+      break;
+
+    case 'error':
+      toast(m.text || 'حصل خطأ');
+      if (m.code === 'no_credits' || m.code === 'need_gender') show('home');
+      if (m.code === 'room_full' || m.code === 'room_not_found') show('home');
+      break;
+
+    case 'privateLink': {
+      const url = location.origin + m.path;
+      showInfo('غرفة خاصة', `
+        <p>ابعت الرابط ده لشخص واحد بس. أول واحد يفتحه يستناك، وتاني واحد يخش معاكم.</p>
+        <div class="linkbox" id="privLink">${url}</div>
+        <p style="margin-top:12px">الغرفة بتقفل لو حد خرج.</p>`,
+        [{ label: 'انسخ الرابط', cls: 'primary', fn: () => copyText(url) }]);
+      break;
+    }
+
+    case 'privateWaiting':
+      show('queue');
+      $('#queueInfo').textContent = 'الغرفة جاهزة — مستنيين الشخص اللي معاه الرابط';
+      break;
+
+    case 'toast':
+      toast(m.text);
+      break;
+
+    case 'fatal':
+      localStorage.removeItem('rc_token');
+      location.reload();
+      break;
+  }
+}
+
+function copyText(text) {
+  navigator.clipboard?.writeText(text).then(() => toast('اتنسخ')).catch(() => toast('انسخه بإيدك'));
+}
+
+/* ------------------------------------------------------------------ UI */
+function paintChips() {
+  const g = localStorage.getItem('rc_gender') || (state && state.gender) || null;
+  $$('#genderChips button').forEach(b => b.classList.toggle('on', b.dataset.g === g));
+  $$('#filterChips button').forEach(b => b.classList.toggle('on', b.dataset.f === chosenFilter));
+}
+
+function showInfo(title, html, actions) {
+  $('#infoTitle').textContent = title;
+  $('#infoBody').innerHTML = html;
+  const box = $('#infoActions');
+  box.innerHTML = '';
+  (actions || []).forEach(a => {
+    const b = document.createElement('button');
+    b.className = 'btn ' + (a.cls || 'ghost');
+    b.textContent = a.label;
+    b.onclick = a.fn;
+    box.appendChild(b);
+  });
+  openModal('#modal-info');
+}
+
+$('#genderChips').addEventListener('click', e => {
+  const b = e.target.closest('button[data-g]');
+  if (!b) return;
+  localStorage.setItem('rc_gender', b.dataset.g);
+  wsSend({ type: 'setGender', gender: b.dataset.g });
+  paintChips();
+});
+
+$('#filterChips').addEventListener('click', e => {
+  const b = e.target.closest('button[data-f]');
+  if (!b) return;
+  chosenFilter = b.dataset.f;
+  localStorage.setItem('rc_filter', chosenFilter);
+  paintChips();
+});
+
+$('#btnStart').onclick = () => {
+  if (chosenFilter !== 'any' && !localStorage.getItem('rc_gender')) {
+    toast('اختار "أنا" الأول عشان الفلتر يشتغل');
+    return;
+  }
+  wsSend({ type: 'join', filter: chosenFilter });
+  show('queue');
+  $('#queueInfo').textContent = 'بندوّر على حد…';
+};
+
+$('#btnCancel').onclick = () => {
+  wsSend({ type: 'cancel' });
+  show('home');
+};
+
+$('#btnSkip').onclick = () => {
+  if (pinned && !confirm('الغرفة مثبتة. متأكد إنك عايز تخرج؟')) return;
+  wsSend({ type: 'skip' });
+  show('home');
+};
+
+$('#btnReport').onclick = () => openModal('#modal-report');
+
+$('#reportReasons').addEventListener('click', e => {
+  const b = e.target.closest('button[data-r]');
+  if (!b) return;
+  wsSend({ type: 'report', reason: b.dataset.r });
+  closeModals();
+  toast('تم البلاغ والحظر');
+  roomId = null;
+  show('home');
+});
+
+$('#btnPin').onclick = () => {
+  pinned = !pinned;
+  $('#btnPin').classList.toggle('on', pinned);
+  toast(pinned ? 'الغرفة اتثبتت — مش هتخرج بالغلط' : 'الغرفة اتلغى تثبيتها');
+};
+
+$('#btnMute').onclick = () => {
+  muted = !muted;
+  localStorage.setItem('rc_muted', muted ? '1' : '0');
+  $('#btnMute').classList.toggle('off', muted);
+  $('#btnMute').classList.toggle('on', muted);
+  toast(muted ? 'التنبيه اتكتم' : 'التنبيه رجع');
+};
+
+$('#btnFull').onclick = () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+  else document.exitFullscreen?.();
+};
+
+$('#msgForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const input = $('#msgInput');
+  const text = input.value.trim();
+  if (!text) return;
+  wsSend({ type: 'msg', text });
+  input.value = '';
+  clearTimeout(typingTimer);
+  typingActive = false;
+  wsSend({ type: 'typing', on: false });
+});
+
+$('#msgInput').addEventListener('input', () => {
+  if (!typingActive) {
+    typingActive = true;
+    wsSend({ type: 'typing', on: true });
+  }
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => {
+    typingActive = false;
+    wsSend({ type: 'typing', on: false });
+  }, 3000);
+});
+
+$('#btnCredits').onclick = () => {
+  const link = location.origin + '/?invite=' + state.inviteCode;
+  showInfo('الكردت', `
+    <span class="big">${state.credits}</span>
+    <p>الكردت بيتصرف على فلتر (ولد/بنت) بعد أول مرتين مجانًا.</p>
+    <p>طريقة تكسب كردت: ابعت رابط الدعوة لصاحبك — كل واحد يدخل من رابطك تاخد <b>+2</b> وهو ياخد <b>+1</b>.</p>
+    <div class="linkbox">${link}</div>`,
+    [{ label: 'انسخ رابط الدعوة', cls: 'primary', fn: () => copyText(link) }]);
+};
+
+$('#btnPassport').onclick = () => {
+  const list = state.passport.length
+    ? '<ul>' + state.passport.map(c => `<li>${c.name}</li>`).join('') + '</ul>'
+    : '<p>لسه مكلمتش حد من بلد تانية. جواز السفر بيعد البلدان اللي كلمت منها ناس.</p>';
+  showInfo('جواز السفر', `<span class="big">${state.passport.length}</span>${list}`);
+};
+
+$('#btnPrivate').onclick = () => wsSend({ type: 'createPrivate' });
+
+$('#btnInvite').onclick = () => {
+  const link = location.origin + '/?invite=' + state.inviteCode;
+  showInfo('دعوة صاحبك', `
+    <p>ابعت الرابط ده: هو ياخد <b>+1</b> كردت، وانت تاخد <b>+2</b>.</p>
+    <div class="linkbox">${link}</div>`,
+    [{ label: 'انسخ الرابط', cls: 'primary', fn: () => copyText(link) }]);
+};
+
+$$('[data-close]').forEach(b => b.onclick = closeModals);
+$$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) closeModals(); }));
+
+$('#btnMute').classList.toggle('off', muted);
+$('#btnMute').classList.toggle('on', muted);
+
+boot();

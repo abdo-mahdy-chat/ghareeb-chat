@@ -1,0 +1,398 @@
+'use strict';
+const express = require('express');
+const http = require('http');
+const path = require('path');
+const crypto = require('crypto');
+const { WebSocketServer } = require('ws');
+
+const app = express();
+app.set('trust proxy', true);
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 }));
+
+const PORT = process.env.PORT || 3000;
+
+/* ------------------------------------------------------------------ state */
+const sessions = new Map();     // id -> session
+const tokens = new Map();       // token -> session id
+const queue = [];               // session ids waiting for a random match
+const rooms = new Map();        // roomId -> room
+const privateRooms = new Map(); // code -> {code, hostId, guestId, roomId, createdAt}
+const reports = [];             // {at, byId, targetId, reason}
+
+const COUNTRIES = {
+  EG: 'مصر', SA: 'السعودية', AE: 'الإمارات', KW: 'الكويت', QA: 'قطر', BH: 'البحرين',
+  OM: 'عمان', JO: 'الأردن', MA: 'المغرب', DZ: 'الجزائر', TN: 'تونس', LY: 'ليبيا',
+  SD: 'السودان', IQ: 'العراق', SY: 'سوريا', LB: 'لبنان', PS: 'فلسطين', YE: 'اليمن',
+  US: 'أمريكا', GB: 'بريطانيا', DE: 'ألمانيا', FR: 'فرنسا', TR: 'تركيا', CA: 'كندا'
+};
+
+const WELCOME_CREDITS = 2;
+const FREE_FILTERS = 2;
+const INVITE_REWARD_INVITER = 2;
+const INVITE_REWARD_INVITEE = 1;
+
+function countryFromReq(req) {
+  const raw = (req.headers['cf-ipcountry'] || req.headers['x-country'] || '').toString().toUpperCase();
+  return /^[A-Z]{2}$/.test(raw) ? raw : 'EG';
+}
+
+function countryName(code) { return COUNTRIES[code] || code || 'مصر'; }
+
+function newId() { return crypto.randomBytes(8).toString('hex'); }
+
+function createSession(country, inviteCode) {
+  const id = newId();
+  const s = {
+    id,
+    token: crypto.randomBytes(16).toString('hex'),
+    credits: WELCOME_CREDITS,
+    freeFilters: FREE_FILTERS,
+    gender: null,
+    filter: 'any',
+    country,
+    passport: new Set(),
+    blocked: new Set(),
+    inviteCode: id.slice(0, 6).toUpperCase(),
+    ws: null,
+    roomId: null,
+    queued: false,
+    lastMsgAt: 0,
+    createdAt: Date.now()
+  };
+  sessions.set(id, s);
+  tokens.set(s.token, id);
+
+  if (inviteCode) {
+    const inviterId = [...sessions.values()].find(x => x.inviteCode === String(inviteCode).toUpperCase() && x.id !== id);
+    if (inviterId) {
+      inviterId.credits += INVITE_REWARD_INVITER;
+      s.credits += INVITE_REWARD_INVITEE;
+      s.invitedBy = inviterId.id;
+      pushState(inviterId);
+      if (inviterId.ws) send(inviterId.ws, { type: 'toast', text: 'حد دخل من رابطك — خدت +2 كردت' });
+    }
+  }
+  return s;
+}
+
+function stateOf(s) {
+  return {
+    credits: s.credits,
+    freeFilters: s.freeFilters,
+    inviteCode: s.inviteCode,
+    gender: s.gender,
+    filter: s.filter,
+    passport: [...s.passport].map(c => ({ code: c, name: countryName(c) })),
+    country: s.country
+  };
+}
+
+function pushState(s) {
+  if (s && s.ws) send(s.ws, { type: 'state', state: stateOf(s) });
+}
+
+function send(ws, obj) {
+  if (ws && ws.readyState === 1) {
+    try { ws.send(JSON.stringify(obj)); } catch (_) {}
+  }
+}
+
+/* --------------------------------------------------------------- matching */
+function compatible(a, b) {
+  if (!a || !b) return false;
+  if (a.blocked.has(b.id) || b.blocked.has(a.id)) return false;
+  if (a.filter !== 'any' && a.filter !== b.gender) return false;
+  if (b.filter !== 'any' && b.filter !== a.gender) return false;
+  return true;
+}
+
+function canAffordFilter(s) {
+  if (s.filter === 'any') return true;
+  return s.freeFilters > 0 || s.credits > 0;
+}
+
+function chargeFilter(s) {
+  if (s.filter === 'any') return;
+  if (s.freeFilters > 0) { s.freeFilters -= 1; return; }
+  if (s.credits > 0) { s.credits -= 1; }
+}
+
+function dequeue(id) {
+  let i = queue.indexOf(id);
+  while (i !== -1) { queue.splice(i, 1); i = queue.indexOf(id); }
+  const s = sessions.get(id);
+  if (s) s.queued = false;
+}
+
+function tryMatch() {
+  let matchedAny = false;
+  outer:
+  for (let i = 0; i < queue.length; i++) {
+    const a = sessions.get(queue[i]);
+    if (!a) { queue.splice(i, 1); i--; continue; }
+    for (let j = i + 1; j < queue.length; j++) {
+      const b = sessions.get(queue[j]);
+      if (!b) { queue.splice(j, 1); j--; continue; }
+      if (!compatible(a, b)) continue;
+      queue.splice(j, 1);
+      queue.splice(i, 1);
+      a.queued = false; b.queued = false;
+      openRoom(a, b, 'random');
+      matchedAny = true;
+      break outer;
+    }
+  }
+  if (matchedAny) return tryMatch();
+}
+
+function openRoom(a, b, kind) {
+  chargeFilter(a); chargeFilter(b);
+  const room = {
+    id: newId(),
+    kind,
+    a: a.id,
+    b: b.id,
+    msgs: [],
+    createdAt: Date.now()
+  };
+  rooms.set(room.id, room);
+  console.log('[match]', a.id.slice(0,4), '+', b.id.slice(0,4), kind);
+  a.roomId = room.id;
+  b.roomId = room.id;
+  a.passport.add(b.country);
+  b.passport.add(a.country);
+
+  const pair = [[a, b], [b, a]];
+  for (const [self, other] of pair) {
+    send(self.ws, {
+      type: 'matched',
+      roomId: room.id,
+      selfId: self.id,
+      partner: { name: `غريب من ${countryName(other.country)}`, country: other.country },
+      history: room.msgs
+    });
+    pushState(self);
+  }
+  return room;
+}
+
+function endRoom(roomId, reason, notifyId) {
+  const room = rooms.get(roomId);
+  if (!room) return;
+  rooms.delete(roomId);
+  for (const id of [room.a, room.b]) {
+    const s = sessions.get(id);
+    if (!s) continue;
+    if (s.roomId === roomId) s.roomId = null;
+    if (notifyId && id !== notifyId) {
+      send(s.ws, { type: 'partnerLeft', reason });
+    }
+  }
+  for (const pr of privateRooms.values()) {
+    if (pr.roomId === roomId) { pr.roomId = null; }
+  }
+}
+
+/* ------------------------------------------------------------------- http */
+app.post('/api/session', (req, res) => {
+  const token = (req.body && req.body.token) || null;
+  const invite = (req.body && req.body.invite) || null;
+  let s = token && tokens.has(token) ? sessions.get(tokens.get(token)) : null;
+  if (!s) s = createSession(countryFromReq(req), invite);
+  res.json({ token: s.token, state: stateOf(s) });
+});
+
+app.get('/api/session', (req, res) => {
+  const s = req.query.token ? sessions.get(tokens.get(req.query.token)) : null;
+  if (!s) return res.status(404).json({ error: 'unknown_session' });
+  res.json({ token: s.token, state: stateOf(s) });
+});
+
+app.get('/api/health', (req, res) => {
+  res.json({
+    ok: true,
+    uptimeSec: Math.round(process.uptime()),
+    sessions: sessions.size,
+    online: [...sessions.values()].filter(s => s.ws).length,
+    queue: queue.length,
+    rooms: rooms.size,
+    reports: reports.length
+  });
+});
+
+app.get('/api/private/:code', (req, res) => {
+  const pr = privateRooms.get(String(req.params.code).toUpperCase());
+  if (!pr) return res.status(404).json({ ok: false, error: 'not_found' });
+  res.json({ ok: true, full: Boolean(pr.guestId && pr.hostId && pr.roomId), waiting: Boolean(pr.hostId && !pr.guestId) });
+});
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+
+wss.on('connection', (ws, req) => {
+  const url = new URL(req.url, 'http://localhost');
+  const token = url.searchParams.get('token');
+  const s = token ? sessions.get(tokens.get(token)) : null;
+  if (!s) { send(ws, { type: 'fatal', error: 'unknown_session' }); ws.close(); return; }
+
+  if (s.ws && s.ws !== ws) { try { s.ws.close(); } catch (_) {} }
+  s.ws = ws;
+  send(ws, { type: 'ready', state: stateOf(s), sessionId: s.id });
+
+  // resume an active room after a refresh
+  if (s.roomId && rooms.has(s.roomId)) {
+    const room = rooms.get(s.roomId);
+    const otherId = room.a === s.id ? room.b : room.a;
+    const other = sessions.get(otherId);
+    send(ws, {
+      type: 'matched',
+      roomId: room.id,
+      selfId: s.id,
+      partner: { name: `غريب من ${countryName(other ? other.country : 'EG')}`, country: other ? other.country : 'EG' },
+      history: room.msgs
+    });
+  }
+
+  ws.on('message', raw => {
+    let m;
+    try { m = JSON.parse(raw.toString()); } catch (_) { return; }
+    if (!m || typeof m.type !== 'string') return;
+    handle(s, m);
+  });
+
+  ws.on('close', () => {
+    if (s.ws === ws) s.ws = null;
+    dequeue(s.id);
+    if (s.roomId) endRoom(s.roomId, 'disconnected', s.id);
+  });
+});
+
+/* ------------------------------------------------------------------ logic */
+function handle(s, m) {
+  switch (m.type) {
+    case 'setGender': {
+      s.gender = m.gender === 'f' ? 'f' : m.gender === 'm' ? 'm' : null;
+      pushState(s);
+      break;
+    }
+    case 'join': {
+      if (s.roomId) endRoom(s.roomId, 'left', s.id);
+      s.filter = ['m', 'f'].includes(m.filter) ? m.filter : 'any';
+      if (!s.gender && s.filter !== 'any') {
+        send(s.ws, { type: 'error', code: 'need_gender', text: 'اختار "أنا" الأول عشان الفلتر يشتغل' });
+        return;
+      }
+      if (!canAffordFilter(s)) {
+        send(s.ws, { type: 'error', code: 'no_credits', text: 'الفلتر خلص. لازم كردت — اعمل دعوة لصاحبك أو استنى.' });
+        pushState(s);
+        return;
+      }
+      dequeue(s.id);
+      queue.push(s.id);
+      s.queued = true;
+      send(s.ws, { type: 'queued', position: queue.length });
+      console.log('[join]', s.id.slice(0,4), 'gender=' + s.gender, 'filter=' + s.filter, 'free=' + s.freeFilters, 'queue=' + queue.length);
+      tryMatch();
+      break;
+    }
+    case 'cancel': {
+      dequeue(s.id);
+      send(s.ws, { type: 'cancelled' });
+      break;
+    }
+    case 'msg': {
+      const room = s.roomId ? rooms.get(s.roomId) : null;
+      if (!room) { send(s.ws, { type: 'error', code: 'no_room', text: 'مفيش شات شغال' }); return; }
+      const now = Date.now();
+      if (now - s.lastMsgAt < 250) return;
+      s.lastMsgAt = now;
+      const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
+      if (!text) return;
+      const otherId = room.a === s.id ? room.b : room.a;
+      const other = sessions.get(otherId);
+      room.msgs.push({ from: s.id, text, ts: now });
+      if (room.msgs.length > 200) room.msgs.shift();
+      send(s.ws, { type: 'msg', text, mine: true, ts: now });
+      if (other) send(other.ws, { type: 'msg', text, mine: false, ts: now });
+      break;
+    }
+    case 'typing': {
+      const room = s.roomId ? rooms.get(s.roomId) : null;
+      if (!room) return;
+      const otherId = room.a === s.id ? room.b : room.a;
+      const other = sessions.get(otherId);
+      if (other) send(other.ws, { type: 'typing', on: Boolean(m.on) });
+      break;
+    }
+    case 'skip': {
+      dequeue(s.id);
+      if (s.roomId) endRoom(s.roomId, 'skipped', s.id);
+      send(s.ws, { type: 'left', reason: 'skipped' });
+      break;
+    }
+    case 'report': {
+      const room = s.roomId ? rooms.get(s.roomId) : null;
+      if (!room) return;
+      const otherId = room.a === s.id ? room.b : room.a;
+      reports.push({ at: Date.now(), byId: s.id, targetId: otherId, reason: String(m.reason || '').slice(0, 60) });
+      s.blocked.add(otherId);
+      endRoom(room.id, 'reported', s.id);
+      send(s.ws, { type: 'left', reason: 'reported' });
+      break;
+    }
+    case 'block': {
+      const room = s.roomId ? rooms.get(s.roomId) : null;
+      if (!room) return;
+      const otherId = room.a === s.id ? room.b : room.a;
+      s.blocked.add(otherId);
+      endRoom(room.id, 'blocked', s.id);
+      send(s.ws, { type: 'left', reason: 'blocked' });
+      break;
+    }
+    case 'createPrivate': {
+      const code = crypto.randomBytes(3).toString('hex').toUpperCase();
+      privateRooms.set(code, { code, hostId: null, guestId: null, roomId: null, createdAt: Date.now() });
+      send(s.ws, { type: 'privateLink', code, path: `/?room=${code}` });
+      break;
+    }
+    case 'joinPrivate': {
+      const code = String(m.code || '').toUpperCase();
+      const pr = privateRooms.get(code);
+      if (!pr) { send(s.ws, { type: 'error', code: 'room_not_found', text: 'الرابط مش صحيح أو انتهت صلاحيته' }); return; }
+      if (pr.guestId && pr.hostId && pr.roomId) {
+        send(s.ws, { type: 'error', code: 'room_full', text: 'الغرفة دي اتملت — الرابط لشخص واحد بس' });
+        return;
+      }
+      if (!pr.hostId) {
+        pr.hostId = s.id;
+        send(s.ws, { type: 'privateWaiting', code });
+        return;
+      }
+      if (pr.hostId === s.id) { send(s.ws, { type: 'privateWaiting', code }); return; }
+      const host = sessions.get(pr.hostId);
+      if (!host) { pr.hostId = s.id; send(s.ws, { type: 'privateWaiting', code }); return; }
+      pr.guestId = s.id;
+      if (host.roomId) endRoom(host.roomId, 'left', host.id);
+      dequeue(s.id); dequeue(host.id);
+      const room = openRoom(host, s, 'private');
+      pr.roomId = room ? room.id : null;
+      break;
+    }
+    case 'ping': send(s.ws, { type: 'pong', ts: Date.now() }); break;
+    default: break;
+  }
+}
+
+/* --------------------------------------------------------------- clean up */
+setInterval(() => {
+  const cutoff = Date.now() - 24 * 3600 * 1000;
+  for (const [code, pr] of privateRooms) if (pr.createdAt < cutoff) privateRooms.delete(code);
+  for (const [id, s] of sessions) if (!s.ws && Date.now() - s.createdAt > 48 * 3600 * 1000) {
+    sessions.delete(id); tokens.delete(s.token);
+  }
+}, 60 * 1000).unref();
+
+server.listen(PORT, () => {
+  console.log(`random chat listening on http://localhost:${PORT}`);
+});

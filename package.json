@@ -1,0 +1,24 @@
+{
+  "name": "ghareeb-chat",
+  "version": "1.0.0",
+  "description": "دردشة عشوائية عربية — طابور مطابقة وشات لحظي (ABDO MAHDY)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test:ui": "node test-ui.js",
+    "test:logic": "node test-logic.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^4.22.3",
+    "ws": "^8.23.2"
+  },
+  "engines": {
+    "node": ">22"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^23.11.1"
+  }
+}
