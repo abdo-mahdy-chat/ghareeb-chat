@@ -6,12 +6,27 @@ const { Pool } = require('pg');
 let pool = null;
 let ok = false;
 
+const DB_DEFAULTS = {
+  host: 'aws-0-eu-west-1.pooler.supabase.com',
+  user: 'postgres.nsgizsynbqnpvqedtuls',
+  database: 'postgres',
+  port: 5432
+};
+
 function init() {
   const url = process.env.DATABASE_URL;
-  const parts = process.env.PGHOST && process.env.PGUSER && process.env.PGPASSWORD;
-  if (!url && !parts) { console.log('[db] no database config - running in memory only'); return; }
+  const pwd = process.env.PGPASSWORD;
+  if (!url && !pwd) { console.log('[db] no database config - running in memory only'); return; }
   const cfg = { ssl: { rejectUnauthorized: false }, max: 4, idleTimeoutMillis: 30000 };
-  if (url) cfg.connectionString = url;      // pg يقرأ PGHOST/PGUSER/PGPASSWORD/... تلقائيًا لو مفيش URL
+  if (url) {
+    cfg.connectionString = url;
+  } else {
+    cfg.host = process.env.PGHOST || DB_DEFAULTS.host;
+    cfg.user = process.env.PGUSER || DB_DEFAULTS.user;
+    cfg.database = process.env.PGDATABASE || DB_DEFAULTS.database;
+    cfg.port = Number(process.env.PGPORT || DB_DEFAULTS.port);
+    cfg.password = pwd;
+  }
   pool = new Pool(cfg);
   pool.on('error', e => console.log('[db] pool error', e.message));
   migrate();
