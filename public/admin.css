@@ -1,7 +1,7 @@
 .admin #app{max-width:900px}
 .admin-tag{
-  font-size:12px;background:rgba(34,197,139,.15);color:var(--acc);
-  border:1px solid rgba(34,197,139,.4);border-radius:999px;padding:2px 10px;margin-inline-start:6px;
+  font-size:12px;background:rgba(184,50,60,.15);color:#F2B8BC;
+  border:1px solid rgba(184,50,60,.45);border-radius:999px;padding:2px 10px;margin-inline-start:6px;
 }
 .hidden{display:none !important}
 .panel-login{max-width:420px;margin:40px auto;padding:0 4px;text-align:center}
@@ -29,7 +29,7 @@ th,td{padding:10px 12px;text-align:start;border-bottom:1px solid var(--line);whi
 th{background:rgba(255,255,255,.03);color:var(--dim);font-weight:600;font-size:13px}
 tr:last-child td{border-bottom:none}
 .badge{font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
-.badge.chat{color:var(--acc);border-color:rgba(34,197,139,.5);background:rgba(34,197,139,.1)}
+.badge.chat{color:#F2B8BC;border-color:rgba(184,50,60,.5);background:rgba(184,50,60,.1)}
 .badge.queue{color:var(--warn);border-color:rgba(245,166,35,.5);background:rgba(245,166,35,.1)}
 .badge.ban{color:var(--danger);border-color:rgba(239,83,80,.5);background:rgba(239,83,80,.1)}
 
