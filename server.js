@@ -65,13 +65,12 @@ const VAPID_PUBLIC = process.env.VAPID_PUBLIC_KEY || '';
 const VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY || '';
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:admin@ghareeb-chat.onrender.com';
 let webpush = null;
-let vapidTried = false;
 let vapidPub = VAPID_PUBLIC;
+let vapidMissAt = 0;
 
 async function ensurePush() {
   if (webpush) return webpush;
-  if (vapidTried && !webpush) return null;
-  vapidTried = true;
+  if (vapidMissAt && Date.now() - vapidMissAt < 30000) return null;   // بنعيد المحاولة كل 30 ثانية
   let pub = VAPID_PUBLIC, priv = VAPID_PRIVATE;
   if (!pub || !priv) {
     try {
@@ -79,7 +78,7 @@ async function ensurePush() {
       priv = await db.getSetting('vapid_private');
     } catch (_) {}
   }
-  if (!pub || !priv) { console.log('[push] disabled (no VAPID keys)'); return null; }
+  if (!pub || !priv) { vapidMissAt = Date.now(); console.log('[push] disabled (no VAPID keys)'); return null; }
   try {
     webpush = require('web-push');
     webpush.setVapidDetails(VAPID_SUBJECT, pub, priv);
@@ -663,7 +662,7 @@ app.post('/api/admin/push/setup', requireAdmin, async (req, res) => {
   if (!pub || !priv) return res.status(400).json({ ok: false, error: 'missing_keys' });
   await db.setSetting('vapid_public', pub);
   await db.setSetting('vapid_private', priv);
-  webpush = null; vapidTried = false;
+  webpush = null; vapidMissAt = 0;
   const wp = await ensurePush();
   res.json({ ok: true, enabled: Boolean(wp) });
 });
