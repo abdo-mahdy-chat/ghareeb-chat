@@ -343,6 +343,24 @@ function onEvent(m) {
       break;
     }
 
+    case 'voiceMutedByHost': {
+      setMuted(Boolean(m.muted), true);
+      toast(m.muted ? 'صاحب الغرفة سكّتك' : 'صاحب الغرفة فتح مايكك');
+      break;
+    }
+
+    case 'voiceKicked': {
+      stopVoice(false);
+      toast('صاحب الغرفة نزّلك من المسرح');
+      break;
+    }
+
+    case 'voiceClosed': {
+      stopVoice(false);
+      toast('صاحب الغرفة قفل المكالمة');
+      break;
+    }
+
     case 'voiceSignal': {
       handleVoiceSignal(m.from, m.data || {});
       break;
@@ -720,10 +738,25 @@ function renderStage() {
   members.forEach((p, i) => {
     const el = document.createElement('div');
     el.className = 'live-tile' + ((voice.host ? p.sid === voice.host : i === 0) ? ' main' : '');
-    el.innerHTML = '<div class="av"></div><div class="nm"></div><div class="st"></div>';
+    const isHostPeer = voice.host && p.sid === voice.host;
+    el.innerHTML = '<div class="av"></div><div class="nm"></div><div class="st"></div><div class="acts"></div>';
     el.querySelector('.av').textContent = initialsOf(p.name);
     el.querySelector('.nm').textContent = p.name;
-    el.querySelector('.st').textContent = p.muted ? 'بيسمع' : (p.sid === voice.host ? 'بيتكلم · صاحب الغرفة' : 'بيتكلم');
+    el.querySelector('.st').textContent = isHostPeer ? '★ صاحب الغرفة' : (p.muted ? 'بيسمع' : 'بيتكلم');
+    // أزرار التحكم بتظهر لصاحب الغرفة بس
+    const iAmHost = Boolean(voice.host && mySid && voice.host === mySid);
+    if (iAmHost && !isHostPeer) {
+      const acts = el.querySelector('.acts');
+      const mb = document.createElement('button');
+      mb.className = 'btn ghost tiny';
+      mb.textContent = p.muted ? 'شغّل مايكه' : 'اسكّته';
+      mb.onclick = (e) => { e.stopPropagation(); wsSend({ type: 'voiceMuteOther', id: voice.room || currentCommunity, sid: p.sid, muted: !p.muted }); };
+      const kb = document.createElement('button');
+      kb.className = 'btn danger tiny';
+      kb.textContent = 'نزّله';
+      kb.onclick = (e) => { e.stopPropagation(); wsSend({ type: 'voiceKick', id: voice.room || currentCommunity, sid: p.sid }); };
+      acts.appendChild(mb); acts.appendChild(kb);
+    }
     tiles.appendChild(el);
   });
 
@@ -763,12 +796,19 @@ function voiceUi() {
       if (voice.muted && !isHost) req.classList.remove('hidden');
       else req.classList.add('hidden');
     }
+    const closeBtn = $('#btnVoiceClose');
+    if (closeBtn) {
+      if (isHost) { closeBtn.classList.remove('hidden'); closeBtn.textContent = 'اقفل المكالمة'; }
+      else closeBtn.classList.add('hidden');
+    }
     stateEl.textContent = voice.muted ? 'بتسمع بس — اطلب تتكلم' : 'مايكك شغال';
   } else {
     btn.classList.remove('hidden');
     mute.classList.add('hidden');
     leave.classList.add('hidden');
     if (req) req.classList.add('hidden');
+    const cb = $('#btnVoiceClose');
+    if (cb) cb.classList.add('hidden');
     const n = (voice.members || []).length;
     btn.textContent = n ? '🎙 ادخل الصوت (' + n + ')' : '🎙 ادخل الصوت';
     stateEl.textContent = n ? 'فيه ناس في الصوت دلوقتي' : '';
@@ -1076,6 +1116,11 @@ $('#btnRequestSpeak') && ($('#btnRequestSpeak').onclick = () => {
   toast('طلبك اتبعت لصاحب الغرفة');
 });
 $('#btnVoiceLeave') && ($('#btnVoiceLeave').onclick = () => stopVoice(true));
+$('#btnVoiceClose') && ($('#btnVoiceClose').onclick = () => {
+  wsSend({ type: 'voiceClose', id: voice.room || currentCommunity });
+  stopVoice(false);
+  toast('قفلت المكالمة');
+});
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) closeModals(); }));
 
 $('#newMsgBadge').onclick = () => {

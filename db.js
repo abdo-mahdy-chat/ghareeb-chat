@@ -81,6 +81,11 @@ async function migrate() {
       body text,
       created_at timestamptz not null default now()
     );
+    create table if not exists voice_hosts(
+      community text primary key,
+      host_sid text,
+      updated_at timestamptz not null default now()
+    );
     create table if not exists settings(
       key text primary key,
       value text not null
@@ -200,6 +205,20 @@ async function saveProfile(sid, p) {
   return r && r.rows[0] ? r.rows[0] : null;
 }
 
+async function setVoiceHost(community, sid) {
+  return q(`insert into voice_hosts(community, host_sid, updated_at) values ($1,$2,now())
+           on conflict (community) do update set host_sid = excluded.host_sid, updated_at = now()`, [community, sid]);
+}
+
+async function getVoiceHost(community) {
+  const r = await q('select host_sid from voice_hosts where community = $1', [community]);
+  return r && r.rows[0] ? r.rows[0].host_sid : null;
+}
+
+async function clearVoiceHost(community) {
+  return q('delete from voice_hosts where community = $1', [community]);
+}
+
 async function getSetting(key) {
   const r = await q('select value from settings where key = $1', [key]);
   return r && r.rows[0] ? r.rows[0].value : null;
@@ -226,6 +245,6 @@ async function removePushSub(endpoint) {
   return q('delete from push_subs where endpoint = $1', [endpoint]);
 }
 
-module.exports = { getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+module.exports = { setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, isReady: () => ok };

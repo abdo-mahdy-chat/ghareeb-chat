@@ -1053,7 +1053,11 @@ wss.on('connection', (ws, req) => {
       r.members.delete(s.id);
       r.requests.delete(s.id);
       r.muted.delete(s.id);
-      if (r.host === s.id) r.host = [...r.members][0] || null;
+      if (r.host === s.id) {
+        r.host = [...r.members][0] || null;
+        if (r.host) { r.muted.set(r.host, false); db.setVoiceHost(s.community, r.host).catch(() => {}); }
+        else db.clearVoiceHost(s.community).catch(() => {});
+      }
       if (!r.members.size) voiceRooms.delete(s.community);
       broadcastVoice(s.community);
     }
@@ -1184,7 +1188,15 @@ function handle(s, m) {
       const r = voiceRoom(id, true);
       const existing = [...r.members].filter(sid => sid !== s.id);
       r.members.add(s.id);
-      if (!r.host) { r.host = s.id; r.muted.set(s.id, false); }
+      if (!r.host) { r.host = s.id; r.muted.set(s.id, false); db.setVoiceHost(id, s.id).catch(() => {}); }
+      // لو الجلسة دي كانت صاحب الغرفة قبل الـrefresh، بترجع صاحبها
+      if (r.host !== s.id) {
+        db.getVoiceHost(id).then(saved => {
+          if (saved && saved === s.id && r.members.has(s.id) && (!r.host || !r.members.has(r.host))) {
+            r.host = s.id; r.muted.set(s.id, false); broadcastVoice(id);
+          }
+        }).catch(() => {});
+      }
       else if (!r.muted.has(s.id)) r.muted.set(s.id, true);   // الداخل الجديد بيسمع الأول
       send(s.ws, {
         type: 'voicePeers', id, host: r.host, muted: Boolean(r.muted.get(s.id)),
@@ -1241,6 +1253,45 @@ function handle(s, m) {
       broadcastVoice(id);
       break;
     }
+    case 'voiceMuteOther': {
+      const id = String(m.id || '');
+      const r = voiceRoom(id, false);
+      if (!r || r.host !== s.id) return;
+      const target = String(m.sid || '');
+      if (!r.members.has(target) || target === s.id) return;
+      r.muted.set(target, m.muted === undefined ? true : Boolean(m.muted));
+      const ts = sessions.get(target);
+      if (ts && ts.ws) send(ts.ws, { type: 'voiceMutedByHost', id, muted: r.muted.get(target) });
+      broadcastVoice(id);
+      break;
+    }
+    case 'voiceKick': {
+      const id = String(m.id || '');
+      const r = voiceRoom(id, false);
+      if (!r || r.host !== s.id) return;
+      const target = String(m.sid || '');
+      if (!r.members.has(target) || target === s.id) return;
+      r.members.delete(target);
+      r.requests.delete(target);
+      r.muted.delete(target);
+      const ts = sessions.get(target);
+      if (ts && ts.ws) send(ts.ws, { type: 'voiceKicked', id });
+      broadcastVoice(id);
+      break;
+    }
+    case 'voiceClose': {
+      const id = String(m.id || '');
+      const r = voiceRoom(id, false);
+      if (!r || r.host !== s.id) return;
+      for (const sid of [...r.members]) {
+        const ts = sessions.get(sid);
+        if (ts && ts.ws) send(ts.ws, { type: 'voiceClosed', id });
+      }
+      voiceRooms.delete(id);
+      db.clearVoiceHost(id).catch(() => {});
+      broadcastVoice(id);
+      break;
+    }
     case 'voiceLeave': {
       const id = String(m.id || '');
       const r = voiceRoom(id, false);
@@ -1248,7 +1299,11 @@ function handle(s, m) {
         r.members.delete(s.id);
         r.requests.delete(s.id);
         r.muted.delete(s.id);
-        if (r.host === s.id) r.host = [...r.members][0] || null;
+        if (r.host === s.id) {
+          r.host = [...r.members][0] || null;
+          if (r.host) { r.muted.set(r.host, false); db.setVoiceHost(id, r.host).catch(() => {}); }
+          else db.clearVoiceHost(id).catch(() => {});
+        }
         if (!r.members.size) voiceRooms.delete(id);
       }
       broadcastVoice(id);

@@ -388,3 +388,6 @@ button,a{-webkit-tap-highlight-color:transparent}
 #screen-community .live-chat{flex:1 1 auto;min-height:0;overflow-y:auto}
 #screen-community .voice-bar{flex:none}
 #screen-community .composer{flex:none;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+
+.live-tile .acts{display:flex;gap:4px;margin-top:4px}
+.live-tile .acts .btn{font-size:11px;padding:4px 8px}
