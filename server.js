@@ -294,6 +294,16 @@ function broadcastQueue() {
   }
 }
 
+function broadcastRooms() {
+  const counts = {};
+  for (const s of sessions.values()) {
+    if (s.ws && s.community) counts[s.community] = (counts[s.community] || 0) + 1;
+  }
+  for (const s of sessions.values()) {
+    if (s.ws) send(s.ws, { type: 'roomsOnline', counts });
+  }
+}
+
 function broadcastOnline() {
   const n = onlineCount();
   for (const s of sessions.values()) if (s.ws) send(s.ws, { type: 'online', count: n });
@@ -437,11 +447,11 @@ function endRoom(roomId, reason, notifyId) {
 }
 
 const COMMUNITY_SEED = [
-  { id: 'football', name: 'كرة القدم', description: 'ماتشات، تحليلات، وأخبار الكورة', icon: '⚽' },
-  { id: 'tech', name: 'التكنولوجيا', description: 'موبايلات، برمجة، وذكاء اصطناعي', icon: '💻' },
-  { id: 'games', name: 'الألعاب', description: 'ألعاب موبايل وكونسول وتجارب لعب', icon: '🎮' },
-  { id: 'design', name: 'المونتاج والتصميم', description: 'مونتاج، فوتوشوب، وتصميم واجهات', icon: '🎬' },
-  { id: 'general', name: 'النقاشات العامة', description: 'أي حاجة مش داخلة في التصنيفات التانية', icon: '💬' }
+  { id: 'general', name: 'دردشة عامة', description: 'اتكلم في أي حاجة — من غير تسجيل ولا انضمام', icon: '💬' },
+  { id: 'football', name: 'الكورة', description: 'ماتشات وتحليلات وأخبار الكورة', icon: '⚽' },
+  { id: 'games', name: 'ترفيه وألعاب', description: 'أفلام ومسلسلات وألعاب', icon: '🎮' },
+  { id: 'tech', name: 'تقنية', description: 'موبايلات وبرمجة وذكاء اصطناعي', icon: '💻' },
+  { id: 'design', name: 'المونتاج والتصميم', description: 'مونتاج، فوتوشوب، وتصميم واجهات', icon: '🎬' }
 ];
 const communityState = new Map();
 
@@ -521,19 +531,27 @@ function sidFromToken(req) {
   return t && tokens.has(t) ? tokens.get(t) : null;
 }
 
+function communityOnlineCount(id) {
+  let n = 0;
+  for (const s of sessions.values()) if (s.ws && s.community === id) n += 1;
+  return n;
+}
+
 app.get('/api/communities', async (req, res) => {
   const sid = sidFromToken(req) || '';
   res.set('cache-control', 'no-store');
   const fromDb = await db.listCommunities(sid);
   if (fromDb) {
-    return res.json({ ok: true, persistent: true, communities: fromDb.map(c => ({
+    const rows = fromDb.filter(c => c.id !== 'design').map(c => ({
       id: c.id, name: c.name, description: c.description, icon: c.icon,
-      members: Number(c.members), joined: Boolean(c.joined)
-    })) });
+      members: Number(c.members), joined: Boolean(c.joined),
+      online: communityOnlineCount(c.id)
+    })).sort((a, b) => (b.online - a.online) || (b.members - a.members));
+    return res.json({ ok: true, persistent: true, communities: rows });
   }
-  res.json({ ok: true, persistent: false, communities: COMMUNITY_SEED.map(c => {
+  res.json({ ok: true, persistent: false, communities: COMMUNITY_SEED.filter(c => c.id !== 'design').map(c => {
     const b = communityBucket(c.id);
-    return { ...c, members: b.members.size, joined: b.members.has(sid) };
+    return { ...c, members: b.members.size, joined: b.members.has(sid), online: communityOnlineCount(c.id) };
   }) });
 });
 
@@ -973,6 +991,7 @@ wss.on('connection', (ws, req) => {
     s.ws = null;
     s.closedAt = Date.now();
     dequeue(s.id);
+    broadcastRooms();
     if (s.roomId) endRoom(s.roomId, 'disconnected', s.id);
     broadcastOnline();
   });
@@ -1043,11 +1062,13 @@ function handle(s, m) {
       const bucket = communityBucket(id);
       bucket.members.add(s.id);
       send(s.ws, { type: 'communityJoined', id, members: bucket.members.size, history: bucket.msgs.slice(-50) });
+      broadcastRooms();
       db.joinCommunity(id, s.id);
       break;
     }
     case 'leaveCommunity': {
       s.community = null;
+      broadcastRooms();
       break;
     }
     case 'communityMsg': {

@@ -313,6 +313,15 @@ function onEvent(m) {
       else if (typeof m.position === 'number') $('#queueWaiting').textContent = m.position;
       break;
 
+    case 'roomsOnline': {
+      if (m.counts && commCacheAll && commCacheAll.length) {
+        const updated = commCacheAll.map(c => ({ ...c, online: m.counts[c.id] || 0 }));
+        commCacheAll = updated;
+        renderRooms(updated);
+      }
+      break;
+    }
+
     case 'queueCount':
       $('#queueWaiting').textContent = m.count;
       if (typeof m.online === 'number') $('#queueOnline').textContent = m.online;
@@ -591,29 +600,52 @@ $('#btnPassport').onclick = () => {
 
 let currentCommunity = null;
 
+
+/* ---------------- غرف الدردشة العامة ---------------- */
+let commCacheAll = [];
+
+function roomLabel(n) {
+  if (!n) return 'فاضية';
+  if (n === 1) return 'فيه واحد بيكلم دلوقتي';
+  if (n === 2) return 'فيهم اتنين بيكلموا دلوقتي';
+  return 'فيهم ' + n + ' بيكلموا دلوقتي';
+}
+
+function renderRooms(list) {
+  const box = $('#commList');
+  const empty = $('#commEmpty');
+  if (!box) return;
+  const all = (list || commCacheAll || []).slice();
+  const busy = all.filter(c => (c.online || 0) > 0);
+  const shown = busy.length ? busy.sort((a, b) => (b.online - a.online) || (b.members - a.members)) : all;
+  box.innerHTML = '';
+  shown.forEach(c => {
+    const card = document.createElement('div');
+    card.className = 'comm-card';
+    card.innerHTML = '<span class="comm-ico"></span><div class="comm-info"><b></b><p></p><div class="comm-meta"></div></div>';
+    card.querySelector('.comm-ico').textContent = c.icon || '💬';
+    card.querySelector('b').textContent = c.name;
+    commCache[c.id] = c;
+    card.querySelector('p').textContent = c.description || '';
+    card.querySelector('.comm-meta').textContent = roomLabel(c.online || 0);
+    const btn = document.createElement('button');
+    btn.className = 'btn ' + ((c.online || 0) > 0 ? 'primary' : 'ghost');
+    btn.textContent = 'ادخل';
+    btn.onclick = () => openCommunity(c.id, c.name);
+    card.appendChild(btn);
+    box.appendChild(card);
+  });
+  if (empty) empty.style.display = busy.length ? 'none' : (all.length ? 'block' : 'none');
+}
+
 async function loadCommunities() {
   try {
     const r = await fetch('/api/communities?token=' + encodeURIComponent(token));
     const d = await r.json();
     const box = $('#commList');
     if (!box || !d.communities) return;
-    box.innerHTML = '';
-    d.communities.forEach(c => {
-      const card = document.createElement('div');
-      card.className = 'comm-card';
-      card.innerHTML = '<span class="comm-ico"></span><div class="comm-info"><b></b><p></p><div class="comm-meta"></div></div>';
-      card.querySelector('.comm-ico').textContent = c.icon || '💬';
-      card.querySelector('b').textContent = c.name;
-      commCache[c.id] = c;
-      card.querySelector('p').textContent = c.description || '';
-      card.querySelector('.comm-meta').textContent = c.members + ' عضو' + (c.joined ? ' · أنت عضو' : '');
-      const btn = document.createElement('button');
-      btn.className = 'btn ' + (c.joined ? 'primary' : 'ghost');
-      btn.textContent = c.joined ? 'افتح' : 'انضم';
-      btn.onclick = () => openCommunity(c.id, c.name);
-      card.appendChild(btn);
-      box.appendChild(card);
-    });
+    commCacheAll = d.communities;
+    renderRooms(d.communities);
   } catch (_) {}
 }
 

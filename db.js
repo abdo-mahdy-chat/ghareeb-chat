@@ -106,6 +106,10 @@ async function migrate() {
       ('design','المونتاج والتصميم','مونتاج، فوتوشوب، وتصميم واجهات','🎬'),
       ('general','النقاشات العامة','أي حاجة مش داخلة في التصنيفات التانية','💬')
       on conflict (id) do nothing`);
+    await pool.query(`update communities set name='دردشة عامة', description='اتكلم في أي حاجة — من غير تسجيل ولا انضمام', icon='💬' where id='general';
+      update communities set name='الكورة', description='ماتشات وتحليلات وأخبار الكورة', icon='⚽' where id='football';
+      update communities set name='ترفيه وألعاب', description='أفلام ومسلسلات وألعاب', icon='🎮' where id='games';
+      update communities set name='تقنية', description='موبايلات وبرمجة وذكاء اصطناعي', icon='💻' where id='tech';`);
     ok = true;
     console.log('[db] ready');
   } catch (e) {
