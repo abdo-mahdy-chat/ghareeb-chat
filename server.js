@@ -228,12 +228,22 @@ function send(ws, obj) {
 }
 
 /* --------------------------------------------------------------- matching */
-function compatible(a, b) {
+function compatible(a, b, relax) {
   if (!a || !b) return false;
   if (a.blocked.has(b.id) || b.blocked.has(a.id)) return false;
-  if (a.filter !== 'any' && a.filter !== b.gender) return false;
-  if (b.filter !== 'any' && b.filter !== a.gender) return false;
+  if (relax) return true;   // استنى كتير ومفيش حد مناسب: بنطابق مع أي حد بدل ما يفضل واقف
+  // فلتر النوع بيستبعد بس لو الطرف التاني محدّد نوعه فعلاً ومختلف.
+  // لو مش محدّد، أو مفيش حد تاني خالص، منمنعش المطابقة.
+  if (a.filter !== 'any' && b.gender && a.filter !== b.gender) return false;
+  if (b.filter !== 'any' && a.gender && b.filter !== a.gender) return false;
   return true;
+}
+
+const RELAX_AFTER_MS = 12000;   // بعد 12 ثانية في الطابور بنخفف فلتر النوع
+
+function waitingLongEnough(a, b) {
+  const now = Date.now();
+  return a.queuedAt && b.queuedAt && now - a.queuedAt > RELAX_AFTER_MS && now - b.queuedAt > RELAX_AFTER_MS;
 }
 
 function canAffordMatch(s) {
@@ -272,11 +282,13 @@ function tryMatch() {
     for (let j = i + 1; j < queue.length; j++) {
       const b = sessions.get(queue[j]);
       if (!b) { queue.splice(j, 1); j--; continue; }
-      if (!compatible(a, b)) {
+      const relax = waitingLongEnough(a, b);
+      if (!compatible(a, b, relax)) {
         console.log('[no-match]', a.id.slice(0, 4), `gender=${a.gender} filter=${a.filter}`, 'vs', b.id.slice(0, 4), `gender=${b.gender} filter=${b.filter}`,
           a.blocked.has(b.id) || b.blocked.has(a.id) ? 'reason=blocked' : 'reason=filter');
         continue;
       }
+      if (relax) console.log('[match-relaxed]', a.id.slice(0, 4), b.id.slice(0, 4), 'filters off after wait');
       queue.splice(j, 1);
       queue.splice(i, 1);
       a.queued = false; b.queued = false;
@@ -762,10 +774,8 @@ function handle(s, m) {
       }
       if (s.roomId) endRoom(s.roomId, 'left', s.id);
       s.filter = ['m', 'f'].includes(m.filter) ? m.filter : 'any';
-      if (!s.gender && s.filter !== 'any') {
-        send(s.ws, { type: 'error', code: 'need_gender', text: 'اختار "أنا" الأول عشان الفلتر يشتغل' });
-        return;
-      }
+      // لو مش محدّد نوعه، الفلتر ملوش معنى: بنطابقه مع أي حد بدل ما نرفضه
+      if (!s.gender) s.filter = 'any';
       if (!canAffordMatch(s)) {
       }
       dequeue(s.id);
@@ -909,6 +919,9 @@ function handle(s, m) {
     default: break;
   }
 }
+
+/* ------------------------------------------------ مسح دوري للطابور */
+setInterval(() => { try { if (queue.length > 1) tryMatch(); } catch (_) {} }, 4000).unref();
 
 /* --------------------------------------------------------------- clean up */
 setInterval(() => {
