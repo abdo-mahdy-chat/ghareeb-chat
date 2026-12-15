@@ -81,6 +81,18 @@ async function migrate() {
       body text,
       created_at timestamptz not null default now()
     );
+    create table if not exists dm_reads(
+      sid text not null,
+      partner text not null,
+      last_read_at timestamptz not null default now(),
+      primary key (sid, partner)
+    );
+    create table if not exists dm_hidden(
+      sid text not null,
+      partner text not null,
+      hidden_before timestamptz not null default now(),
+      primary key (sid, partner)
+    );
     create table if not exists voice_hosts(
       community text primary key,
       host_sid text,
@@ -140,6 +152,52 @@ function trackMatch(a, b, kind) { q('insert into matches(sid_a, sid_b, kind) val
 function trackMessage(from, to, room, body) {
   q('insert into chat_messages(sid_from, sid_to, room, body) values ($1,$2,$3,$4)', [from, to, room, String(body).slice(0, 1000)]);
 }
+async function dmAdd(from, to, body, room) {
+  const r = await q(`insert into chat_messages(sid_from, sid_to, room, body) values ($1,$2,$3,$4)
+                     returning id, created_at`, [from, to, room || null, String(body).slice(0, 1000)]);
+  return r ? r.rows[0] : null;
+}
+
+async function dmList(sid) {
+  const r = await q(`
+    with msgs as (
+      select case when sid_from = $1 then sid_to else sid_from end as partner,
+             body, created_at,
+             case when sid_to = $1 then 1 else 0 end as incoming
+      from chat_messages
+      where (sid_from = $1 or sid_to = $1)
+    ), last as (
+      select distinct on (partner) partner, body, created_at from msgs order by partner, created_at desc
+    )
+    select l.partner, l.body, l.created_at,
+      (select count(*) from msgs m
+        where m.partner = l.partner and m.incoming = 1
+          and m.created_at > coalesce((select last_read_at from dm_reads where sid = $1 and partner = l.partner), 'epoch'::timestamptz)) as unread
+    from last l
+    left join dm_hidden h on h.sid = $1 and h.partner = l.partner
+    where h.hidden_before is null or l.created_at > h.hidden_before
+    order by l.created_at desc limit 50`, [sid]);
+  if (!r) return null;
+  return r.rows.map(x => ({ partner: x.partner, last: x.body, at: x.created_at, unread: Number(x.unread || 0) }));
+}
+
+async function dmHistory(sid, partner, limit) {
+  const r = await q(`select id, sid_from, body, created_at from chat_messages
+    where ((sid_from = $1 and sid_to = $2) or (sid_from = $2 and sid_to = $1))
+    order by created_at desc limit $3`, [sid, partner, limit || 60]);
+  return r ? r.rows.reverse() : null;
+}
+
+async function dmMarkRead(sid, partner) {
+  return q(`insert into dm_reads(sid, partner, last_read_at) values ($1,$2,now())
+            on conflict (sid, partner) do update set last_read_at = now()`, [sid, partner]);
+}
+
+async function dmHide(sid, partner) {
+  return q(`insert into dm_hidden(sid, partner, hidden_before) values ($1,$2,now())
+            on conflict (sid, partner) do update set hidden_before = now()`, [sid, partner]);
+}
+
 function trackReport(by, target, reason) { q('insert into reports(by_sid, target_sid, reason) values ($1,$2,$3)', [by, target, String(reason || '').slice(0, 60)]); }
 function trackBan(sid) { q('insert into bans(sid) values ($1) on conflict do nothing', [sid]); }
 function trackUnban(sid) { q('delete from bans where sid = $1', [sid]); }
@@ -245,6 +303,6 @@ async function removePushSub(endpoint) {
   return q('delete from push_subs where endpoint = $1', [endpoint]);
 }
 
-module.exports = { setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+module.exports = { dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, isReady: () => ok };

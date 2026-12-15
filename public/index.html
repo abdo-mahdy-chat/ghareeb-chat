@@ -94,6 +94,12 @@
         </ol>
       </section>
 
+      <section class="how" id="chatsSection" style="display:none">
+        <h2>محادثاتي</h2>
+        <p class="hint" style="margin-top:6px">كل اللي اتكلمت معاهم محفوظين — افتح أي محادثة وكمّل من مكانك.</p>
+        <div class="chat-list" id="chatList"></div>
+      </section>
+
       <section class="how" id="commSection">
         <h2>غرف الدردشة العامة</h2>
         <p class="hint" style="margin-top:6px">ادخل أي غرفة واتكلم على طول — من غير تسجيل ولا انضمام. الغرف اللي فيها ناس دلوقتي بتبان الأول.</p>
@@ -157,6 +163,24 @@
       </div>
       <form class="composer" id="commForm">
         <input id="commInput" placeholder="اكتب في الغرفة…" autocomplete="off" maxlength="1000">
+        <button type="submit" class="btn primary">إرسال</button>
+      </form>
+    </section>
+
+    <!-- ============ thread (محادثة محفوظة) ============ -->
+    <section id="screen-thread" class="screen">
+      <div class="chatbar">
+        <div class="who">
+          <span class="online-dot" id="threadDot"></span>
+          <div class="who-txt">
+            <span id="threadName">محادثة</span>
+            <span class="conn-state" id="threadState"></span>
+          </div>
+        </div>
+      </div>
+      <div class="messages" id="threadMessages"></div>
+      <form class="composer" id="threadForm">
+        <input id="threadInput" placeholder="اكتب رسالتك…" autocomplete="off" maxlength="1000">
         <button type="submit" class="btn primary">إرسال</button>
       </form>
     </section>

@@ -60,6 +60,7 @@ function applyNav(st) {
 
 function show(name) {
   $$('.screen').forEach(s => s.classList.toggle('active', s.id === 'screen-' + name));
+  if (name === 'home') { try { loadChats(); } catch (_) {} }
   if (navQuiet) return;
   if (name === 'queue') { history.replaceState({ v: 'queue', m: null }, ''); return; }
   if (!history.state || history.state.v !== name || history.state.m) {
@@ -258,6 +259,7 @@ async function boot() {
   token = data.token;
   localStorage.setItem('rc_token', token);
   state = data.state;
+  setTimeout(() => { try { loadChats(); } catch (_) {} }, 300);
   if (state.gender) localStorage.setItem('rc_gender', state.gender);
   paintChips();
   renderState();
@@ -377,6 +379,12 @@ function onEvent(m) {
         if (!voice.members.length) stopVoice(false);
       }
       voiceUi();
+      break;
+    }
+
+    case 'dm': {
+      if (threadPartner && m.from === threadPartner) addThreadMsg(m.text, 'them', m.at);
+      loadChats();
       break;
     }
 
@@ -700,6 +708,67 @@ function renderRooms(list) {
 }
 
 
+
+
+/* ---------------- محادثاتي (محفوظة) ---------------- */
+let threadPartner = null;
+
+function clockOfTs(ts) {
+  try { return new Date(ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }); }
+  catch (_) { return ''; }
+}
+
+async function loadChats() {
+  const box = $('#chatList');
+  const sec = $('#chatsSection');
+  if (!box || !token) return;
+  try {
+    const r = await fetch('/api/chats?token=' + encodeURIComponent(token));
+    const d = await r.json();
+    const list = (d && d.chats) || [];
+    if (sec) sec.style.display = list.length ? 'block' : 'none';
+    box.innerHTML = '';
+    list.forEach(c => {
+      const row = document.createElement('div');
+      row.className = 'chat-row';
+      row.innerHTML = '<div class="cr-av"></div><div class="cr-main"><b></b><span class="cr-last"></span></div><div class="cr-side"><span class="cr-time"></span><span class="cr-badge"></span></div>';
+      row.querySelector('.cr-av').textContent = (c.name || 'غ').replace('غريب من ', '').slice(0, 1);
+      row.querySelector('b').textContent = c.name + (c.online ? ' ●' : '');
+      row.querySelector('.cr-last').textContent = c.last || '';
+      row.querySelector('.cr-time').textContent = clockOfTs(c.at);
+      const badge = row.querySelector('.cr-badge');
+      if (c.unread > 0) { badge.textContent = c.unread; badge.classList.add('on'); }
+      row.onclick = () => openThread(c.partner, c.name);
+      box.appendChild(row);
+    });
+  } catch (_) {}
+}
+
+async function openThread(partner, name) {
+  threadPartner = partner;
+  $('#threadName').textContent = name || 'محادثة';
+  $('#threadMessages').innerHTML = '';
+  show('thread');
+  try {
+    const r = await fetch('/api/chats/' + encodeURIComponent(partner) + '/messages?token=' + encodeURIComponent(token));
+    const d = await r.json();
+    $('#threadState').textContent = d.online ? 'متصل دلوقتي' : 'مش متصل — رسايلك محفوظة وهيشوفها لما يرجع';
+    $('#threadDot').classList.toggle('off', !d.online);
+    (d.messages || []).forEach(m => addThreadMsg(m.text, m.mine ? 'me' : 'them', m.at));
+    loadChats();
+  } catch (_) {}
+}
+
+function addThreadMsg(text, cls, at) {
+  const box = $('#threadMessages');
+  const el = document.createElement('div');
+  el.className = 'msg ' + cls;
+  el.innerHTML = '<div class="msg-meta"></div><div class="msg-body"></div>';
+  el.querySelector('.msg-meta').textContent = (cls === 'me' ? 'أنا' : '') + ' · ' + clockOfTs(at);
+  el.querySelector('.msg-body').textContent = text;
+  box.appendChild(el);
+  box.scrollTop = box.scrollHeight;
+}
 
 /* ---------------- غرف صوتية (WebRTC) ---------------- */
 const ICE = [
@@ -1105,6 +1174,22 @@ $('#btnInvite').onclick = () => {
 
 $$('[data-close]').forEach(b => b.onclick = closeModals);
 initBackUI();
+
+$('#threadForm') && $('#threadForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = $('#threadInput');
+  const text = input.value.trim();
+  if (!text || !threadPartner) return;
+  input.value = '';
+  addThreadMsg(text, 'me', new Date().toISOString());
+  try {
+    await fetch('/api/chats/' + encodeURIComponent(threadPartner) + '/send', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token, text })
+    });
+  } catch (_) {}
+});
+loadChats();
 
 $('#btnVoice') && ($('#btnVoice').onclick = () => startVoice());
 $('#btnMute') && ($('#btnMute').onclick = () => {

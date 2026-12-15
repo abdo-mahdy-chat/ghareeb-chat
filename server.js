@@ -622,6 +622,71 @@ app.post('/api/communities/join', async (req, res) => {
   res.json({ ok: true, members: members == null ? bucket.members.size : Number(members) });
 });
 
+/* ---------------- محادثات محفوظة ---------------- */
+app.get('/api/chats', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const list = await db.dmList(sid);
+  res.set('cache-control', 'no-store');
+  res.json({
+    ok: true,
+    chats: (list || []).map(c => {
+      const other = sessions.get(c.partner);
+      return {
+        partner: c.partner,
+        name: other ? sessionDisplayName(other) : 'غريب',
+        online: Boolean(other && other.ws),
+        last: String(c.last || '').slice(0, 120),
+        at: c.at,
+        unread: c.unread
+      };
+    })
+  });
+});
+
+app.get('/api/chats/:partner/messages', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const rows = await db.dmHistory(sid, req.params.partner, 60);
+  await db.dmMarkRead(sid, req.params.partner);
+  const other = sessions.get(req.params.partner);
+  res.set('cache-control', 'no-store');
+  res.json({
+    ok: true,
+    partner: req.params.partner,
+    name: other ? sessionDisplayName(other) : 'غريب',
+    online: Boolean(other && other.ws),
+    messages: (rows || []).map(r => ({ id: r.id, text: r.body, mine: r.sid_from === sid, at: r.created_at }))
+  });
+});
+
+app.post('/api/chats/:partner/send', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const text = String((req.body && req.body.text) || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
+  if (!text) return res.status(400).json({ ok: false, error: 'empty' });
+  const partner = String(req.params.partner || '');
+  if (!partner || partner === sid) return res.status(400).json({ ok: false, error: 'bad_partner' });
+  const row = await db.dmAdd(sid, partner, text, null);
+  const other = sessions.get(partner);
+  if (other && other.ws) send(other.ws, { type: 'dm', from: sid, name: sessionDisplayName(sessions.get(sid)), text, at: row ? row.created_at : new Date().toISOString() });
+  res.json({ ok: true, at: row ? row.created_at : null });
+});
+
+app.post('/api/chats/:partner/read', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  await db.dmMarkRead(sid, req.params.partner);
+  res.json({ ok: true });
+});
+
+app.delete('/api/chats/:partner', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  await db.dmHide(sid, req.params.partner);
+  res.json({ ok: true });
+});
+
 app.get('/api/profile', async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ error: 'no_session' });
@@ -1111,7 +1176,7 @@ function handle(s, m) {
       const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
       if (!text) return;
       counters.messages += 1;
-      if (!s.internal) db.trackMessage(s.id, room.a === s.id ? room.b : room.a, room.id, text);
+      if (!s.internal) db.dmAdd(s.id, room.a === s.id ? room.b : room.a, text, room.id).catch(() => {});
       if (!s.internal && room.msgs.length === 0) {
         pushToAdmins({ title: 'أول رسالة في شات جديد', body: 'فيه اتنين بدأوا يتكلموا على الموقع', url: '/admin' }).catch(() => {});
       }
