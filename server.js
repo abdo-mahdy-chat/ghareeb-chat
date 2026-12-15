@@ -941,6 +941,7 @@ wss.on('connection', (ws, req) => {
     // اتصال قديم اتبدّل باتصال أحدث لنفس الجلسة: منلمسش الطابور ولا الغرفة
     if (s.ws !== ws) return;
     s.ws = null;
+    s.closedAt = Date.now();
     dequeue(s.id);
     if (s.roomId) endRoom(s.roomId, 'disconnected', s.id);
     broadcastOnline();
@@ -1113,6 +1114,22 @@ function handle(s, m) {
 
 /* ------------------------------------------------ مسح دوري للطابور */
 setInterval(() => { try { if (queue.length > 1) tryMatch(); } catch (_) {} }, 4000).unref();
+
+/* ------------------------------------ مسح الجلسات العالقة اللي اتصالها اتقفل */
+const STALE_SESSION_MS = Number(process.env.STALE_SESSION_MS || 60000);
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, s] of sessions) {
+    if (s.ws) continue;
+    const since = s.closedAt || s.createdAt || now;
+    if (now - since > STALE_SESSION_MS) {
+      sessions.delete(id);
+      tokens.delete(s.token);
+      dequeue(id);
+      console.log('[session-clean]', id.slice(0, 6), 'closed', Math.round((now - since) / 1000) + 's ago');
+    }
+  }
+}, 15000).unref();
 
 /* --------------------------------------------------------------- clean up */
 setInterval(() => {
