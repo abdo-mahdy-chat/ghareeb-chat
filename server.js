@@ -23,7 +23,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+  res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), microphone=(self)');
   res.setHeader('Content-Security-Policy',
     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
     "script-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'self'; base-uri 'self'");
@@ -531,6 +531,30 @@ function sidFromToken(req) {
   return t && tokens.has(t) ? tokens.get(t) : null;
 }
 
+/* ---------------- غرف صوتية (WebRTC signaling) ---------------- */
+const voiceRooms = new Map();   // communityId -> Set(sid)
+
+function sessionDisplayName(s) {
+  if (!s) return 'غريب';
+  const prof = s.profile || {};
+  return prof.username && (prof.privacy || 'public') !== 'anonymous' ? prof.username : `غريب من ${countryName(s.country)}`;
+}
+
+function voicePeers(id) {
+  const set = voiceRooms.get(id) || new Set();
+  return [...set].filter(sid => sessions.has(sid)).map(sid => ({ sid, name: sessionDisplayName(sessions.get(sid)) }));
+}
+
+function broadcastVoice(id) {
+  const peers = voicePeers(id);
+  const payload = { type: 'voiceState', id, peers };
+  const inCall = voiceRooms.get(id) || new Set();
+  for (const s of sessions.values()) {
+    if (!s.ws) continue;
+    if (s.community === id || inCall.has(s.id)) send(s.ws, payload);
+  }
+}
+
 function communityOnlineCount(id) {
   let n = 0;
   for (const s of sessions.values()) if (s.ws && s.community === id) n += 1;
@@ -992,6 +1016,12 @@ wss.on('connection', (ws, req) => {
     s.closedAt = Date.now();
     dequeue(s.id);
     broadcastRooms();
+    if (s.community && voiceRooms.has(s.community)) {
+      const set = voiceRooms.get(s.community);
+      set.delete(s.id);
+      if (!set.size) voiceRooms.delete(s.community);
+      broadcastVoice(s.community);
+    }
     if (s.roomId) endRoom(s.roomId, 'disconnected', s.id);
     broadcastOnline();
   });
@@ -1062,6 +1092,7 @@ function handle(s, m) {
       const bucket = communityBucket(id);
       bucket.members.add(s.id);
       send(s.ws, { type: 'communityJoined', id, members: bucket.members.size, history: bucket.msgs.slice(-50) });
+      send(s.ws, { type: 'voiceState', id, peers: voicePeers(id) });
       broadcastRooms();
       // لو الذاكرة فاضية (بعد restart) بنحمّل آخر الرسايل المحفوظة من قاعدة البيانات
       if (!bucket.msgs.length) {
@@ -1110,6 +1141,34 @@ function handle(s, m) {
         const u = sessions.get(memberId);
         if (u && u.ws && u.community === id) send(u.ws, { type: 'communityMsg', ...entry, mine: u.id === s.id });
       }
+      break;
+    }
+    case 'voiceJoin': {
+      const id = String(m.id || '');
+      if (!s.community || s.community !== id) return;
+      if (!voiceRooms.has(id)) voiceRooms.set(id, new Set());
+      const set = voiceRooms.get(id);
+      const existing = [...set].filter(sid => sid !== s.id);
+      set.add(s.id);
+      send(s.ws, { type: 'voicePeers', id, peers: existing.map(sid => ({ sid, name: sessionDisplayName(sessions.get(sid)) })) });
+      broadcastVoice(id);
+      console.log('[voice-join]', id, s.id.slice(0, 6), 'peers=' + existing.length);
+      break;
+    }
+    case 'voiceSignal': {
+      const to = String(m.to || '');
+      const target = sessions.get(to);
+      if (target && target.ws) send(target.ws, { type: 'voiceSignal', from: s.id, data: m.data });
+      break;
+    }
+    case 'voiceLeave': {
+      const id = String(m.id || '');
+      const set = voiceRooms.get(id);
+      if (set) {
+        set.delete(s.id);
+        if (!set.size) voiceRooms.delete(id);
+      }
+      broadcastVoice(id);
       break;
     }
     case 'typing': {

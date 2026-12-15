@@ -320,3 +320,12 @@ button,a{-webkit-tap-highlight-color:transparent}
 .reply-bar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reply-x{background:none;border:0;color:#A1A1AA;font-size:20px;line-height:1;cursor:pointer;padding:0 6px}
 #commMessages .msg{cursor:pointer}
+
+
+/* ---------------- الشريط الصوتي ---------------- */
+.voice-bar{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  padding:8px 12px;border-bottom:1px solid #333438;background:#1B1C1F;
+}
+.voice-state{font-size:13px;color:#A1A1AA}
+.voice-bar .hidden{display:none}

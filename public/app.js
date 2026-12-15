@@ -42,6 +42,7 @@ function applyNav(st) {
   if (prev === 'screen-chat' && view !== 'chat' && roomId) {
     try { wsSend({ type: 'skip' }); } catch (e) {}
   }
+  if (prev === 'screen-community' && view !== 'community' && voice.active) stopVoice(true);
   if (prev === 'screen-community' && view !== 'community' && currentCommunity) {
     try { wsSend({ type: 'leaveCommunity', id: currentCommunity }); } catch (e) {}
     currentCommunity = null;
@@ -312,6 +313,26 @@ function onEvent(m) {
       if (typeof m.waiting === 'number') $('#queueWaiting').textContent = m.waiting;
       else if (typeof m.position === 'number') $('#queueWaiting').textContent = m.position;
       break;
+
+    case 'voicePeers': {
+      (m.peers || []).forEach(p => { voice.names[p.sid] = p.name; offerTo(p.sid); });
+      break;
+    }
+
+    case 'voiceSignal': {
+      handleVoiceSignal(m.from, m.data || {});
+      break;
+    }
+
+    case 'voiceState': {
+      voice.peerCount = (m.peers || []).length;
+      if (voice.active && !(m.peers || []).some(p => p.sid === state.id)) {
+        // اتشال من المكالمة (مثلاً آخر واحد خرج)
+        if (!(m.peers || []).length) stopVoice(false);
+      }
+      voiceUi();
+      break;
+    }
 
     case 'roomsOnline': {
       if (m.counts && commCacheAll && commCacheAll.length) {
@@ -632,6 +653,127 @@ function renderRooms(list) {
 }
 
 
+
+/* ---------------- غرف صوتية (WebRTC) ---------------- */
+const ICE = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+  { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+  { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }
+];
+
+const voice = {
+  active: false,
+  room: null,
+  local: null,
+  peers: new Map(),     // sid -> RTCPeerConnection
+  muted: false,
+  names: {}
+};
+
+function voiceUi() {
+  const btn = $('#btnVoice'), state = $('#voiceState'), mute = $('#btnMute'), leave = $('#btnVoiceLeave');
+  if (!btn) return;
+  if (voice.active) {
+    btn.classList.add('hidden');
+    mute.classList.remove('hidden');
+    leave.classList.remove('hidden');
+    mute.textContent = voice.muted ? 'شغّل المايك' : 'كتم المايك';
+    const others = [...voice.peers.keys()].length;
+    state.textContent = 'انت في المكالمة' + (others ? ' · معاك ' + others : ' · مستني حد يخش');
+  } else {
+    btn.classList.remove('hidden');
+    mute.classList.add('hidden');
+    leave.classList.add('hidden');
+    const n = voice.peerCount || 0;
+    state.textContent = n ? 'فيه مكالمة صوتية شغالة · ' + n + ' بيتكلموا' : '';
+    btn.textContent = n ? '🎙 انضم للمكالمة' : '🎙 اتكلم صوت';
+  }
+}
+
+function newPeer(sid, polite) {
+  const pc = new RTCPeerConnection({ iceServers: ICE });
+  voice.peers.set(sid, pc);
+  if (voice.local) voice.local.getTracks().forEach(tr => pc.addTrack(tr, voice.local));
+  voiceUi();
+  pc.onicecandidate = (e) => {
+    if (e.candidate) wsSend({ type: 'voiceSignal', to: sid, data: { candidate: e.candidate } });
+  };
+  pc.ontrack = (e) => {
+    let audio = document.getElementById('remoteAudio-' + sid);
+    if (!audio) {
+      audio = document.createElement('audio');
+      audio.id = 'remoteAudio-' + sid;
+      audio.autoplay = true;
+      audio.playsInline = true;
+      document.body.appendChild(audio);
+    }
+    audio.srcObject = e.streams[0];
+    audio.play().catch(() => {});
+  };
+  pc.onconnectionstatechange = () => {
+    if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) {
+      pc.close();
+      voice.peers.delete(sid);
+    }
+    voiceUi();
+  };
+  return pc;
+}
+
+async function startVoice() {
+  if (!currentCommunity) return;
+  try {
+    voice.local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+  } catch (e) {
+    toast('محتاج إذن المايك عشان تتكلم صوت');
+    return;
+  }
+  voice.active = true;
+  voice.room = currentCommunity;
+  voice.muted = false;
+  wsSend({ type: 'voiceJoin', id: currentCommunity });
+  voiceUi();
+}
+
+function stopVoice(sendLeave = true) {
+  if (voice.room && sendLeave) wsSend({ type: 'voiceLeave', id: voice.room });
+  voice.peers.forEach(pc => { try { pc.close(); } catch (_) {} });
+  voice.peers.clear();
+  document.querySelectorAll('audio[id^="remoteAudio-"]').forEach(a => { a.srcObject = null; a.remove(); });
+  if (voice.local) { voice.local.getTracks().forEach(t => t.stop()); voice.local = null; }
+  voice.active = false;
+  voice.room = null;
+  voice.peerCount = 0;
+  voiceUi();
+}
+
+async function handleVoiceSignal(from, data) {
+  if (!voice.active) return;
+  let pc = voice.peers.get(from);
+  if (!pc) pc = newPeer(from);
+  try {
+    if (data.sdp) {
+      await pc.setRemoteDescription(data.sdp);
+      if (data.sdp.type === 'offer') {
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        wsSend({ type: 'voiceSignal', to: from, data: { sdp: pc.localDescription } });
+      }
+    } else if (data.candidate) {
+      await pc.addIceCandidate(data.candidate);
+    }
+  } catch (_) {}
+}
+
+async function offerTo(sid) {
+  const pc = newPeer(sid);
+  const offer = await pc.createOffer({ offerToReceiveAudio: true });
+  await pc.setLocalDescription(offer);
+  wsSend({ type: 'voiceSignal', to: sid, data: { sdp: pc.localDescription } });
+}
+
 /* ---------------- رسايل الغرف: عرض + رد ---------------- */
 let commReply = null;
 
@@ -779,6 +921,15 @@ $('#btnInvite').onclick = () => {
 
 $$('[data-close]').forEach(b => b.onclick = closeModals);
 initBackUI();
+
+$('#btnVoice') && ($('#btnVoice').onclick = () => startVoice());
+$('#btnMute') && ($('#btnMute').onclick = () => {
+  if (!voice.local) return;
+  voice.muted = !voice.muted;
+  voice.local.getAudioTracks().forEach(t => { t.enabled = !voice.muted; });
+  voiceUi();
+});
+$('#btnVoiceLeave') && ($('#btnVoiceLeave').onclick = () => stopVoice(true));
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) closeModals(); }));
 
 $('#newMsgBadge').onclick = () => {
