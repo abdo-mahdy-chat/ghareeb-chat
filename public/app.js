@@ -254,8 +254,7 @@ function onEvent(m) {
       $('#onlineDot').classList.remove('off');
       $('#messages').innerHTML = '';
       $('#typing').classList.remove('on');
-      if (m.icebreaker) addMsg('سؤال يفتح الكلام: ' + m.icebreaker, 'sys');
-      else addMsg('اتوصلتوا. قول أهلاً', 'sys');
+      addMsg('اتوصلتوا. قول أهلاً 👋', 'sys');
       (m.history || []).forEach(x => addMsg(x.text, x.from === m.selfId ? 'me' : 'them', x.id, x.ts));
       show('chat');
       $('#msgInput').focus();
@@ -271,6 +270,31 @@ function onEvent(m) {
     case 'msgDeleted': {
       const el = document.querySelector(`#messages .msg[data-id="${m.id}"]`);
       if (el) el.remove();
+      break;
+    }
+
+    case 'communityJoined':
+      $('#commMembers').textContent = m.members + ' عضو';
+      $('#commMessages').innerHTML = '';
+      (m.history || []).forEach(x => {
+        const el = document.createElement('div');
+        el.className = 'msg ' + (x.sid === state.id ? 'me' : 'them');
+        el.innerHTML = '<div class="msg-meta"></div><div class="msg-body"></div>';
+        el.querySelector('.msg-meta').textContent = x.name + ' · ' + clockOf(x.ts);
+        el.querySelector('.msg-body').textContent = x.text;
+        $('#commMessages').appendChild(el);
+      });
+      break;
+
+    case 'communityMsg': {
+      const box = $('#commMessages');
+      const el = document.createElement('div');
+      el.className = 'msg ' + (m.mine ? 'me' : 'them');
+      el.innerHTML = '<div class="msg-meta"></div><div class="msg-body"></div>';
+      el.querySelector('.msg-meta').textContent = (m.mine ? 'أنا' : m.name) + ' · ' + clockOf(m.ts);
+      el.querySelector('.msg-body').textContent = m.text;
+      box.appendChild(el);
+      box.scrollTop = box.scrollHeight;
       break;
     }
 
@@ -478,6 +502,58 @@ $('#btnPassport').onclick = () => {
     <p>العدّ ده بيتحفظ على جهازك بس، وبيزيد لما تتوصل بحد من بلد جديد.</p>`);
 };
 
+let currentCommunity = null;
+
+async function loadCommunities() {
+  try {
+    const r = await fetch('/api/communities?token=' + encodeURIComponent(token));
+    const d = await r.json();
+    const box = $('#commList');
+    if (!box || !d.communities) return;
+    box.innerHTML = '';
+    d.communities.forEach(c => {
+      const card = document.createElement('div');
+      card.className = 'comm-card';
+      card.innerHTML = '<span class="comm-ico"></span><div class="comm-info"><b></b><p></p><div class="comm-meta"></div></div>';
+      card.querySelector('.comm-ico').textContent = c.icon || '💬';
+      card.querySelector('b').textContent = c.name;
+      card.querySelector('p').textContent = c.description || '';
+      card.querySelector('.comm-meta').textContent = c.members + ' عضو' + (c.joined ? ' · أنت عضو' : '');
+      const btn = document.createElement('button');
+      btn.className = 'btn ' + (c.joined ? 'primary' : 'ghost');
+      btn.textContent = c.joined ? 'افتح' : 'انضم';
+      btn.onclick = () => openCommunity(c.id, c.name);
+      card.appendChild(btn);
+      box.appendChild(card);
+    });
+  } catch (_) {}
+}
+
+async function openCommunity(id, name) {
+  currentCommunity = id;
+  fetch('/api/communities/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, id }) }).catch(() => {});
+  wsSend({ type: 'joinCommunity', id });
+  $('#commName').textContent = name;
+  $('#commMessages').innerHTML = '';
+  show('community');
+  loadCommunities();
+}
+
+$('#btnCommBack').onclick = () => {
+  if (currentCommunity) wsSend({ type: 'leaveCommunity', id: currentCommunity });
+  currentCommunity = null;
+  show('home');
+};
+
+$('#commForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const input = $('#commInput');
+  const text = input.value.trim();
+  if (!text || !currentCommunity) return;
+  wsSend({ type: 'communityMsg', id: currentCommunity, text });
+  input.value = '';
+});
+
 $('#btnProfile').onclick = async () => {
   openModal('#modal-profile');
   try {
@@ -547,6 +623,7 @@ async function loadStats() {
   } catch (_) {}
 }
 loadStats();
+loadCommunities();
 setInterval(loadStats, 15000);
 
 boot();

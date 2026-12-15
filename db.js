@@ -60,6 +60,27 @@ async function migrate() {
       sid text primary key,
       created_at timestamptz not null default now()
     );
+    create table if not exists communities(
+      id text primary key,
+      name text not null,
+      description text,
+      icon text,
+      created_at timestamptz not null default now()
+    );
+    create table if not exists community_members(
+      community text references communities(id) on delete cascade,
+      sid text not null,
+      joined_at timestamptz not null default now(),
+      primary key (community, sid)
+    );
+    create table if not exists community_messages(
+      id bigserial primary key,
+      community text references communities(id) on delete cascade,
+      sid text,
+      username text,
+      body text,
+      created_at timestamptz not null default now()
+    );
     create table if not exists profiles(
       sid text primary key,
       username text, bio text, interests text, avatar text, privacy text,
@@ -68,6 +89,13 @@ async function migrate() {
   `;
   try {
     await pool.query(ddl);
+    await pool.query(`insert into communities(id, name, description, icon) values
+      ('football','كرة القدم','ماتشات، تحليلات، وأخبار الكورة','⚽'),
+      ('tech','التكنولوجيا','موبايلات، برمجة، وذكاء اصطناعي','💻'),
+      ('games','الألعاب','ألعاب موبايل وكونسول وتجارب لعب','🎮'),
+      ('design','المونتاج والتصميم','مونتاج، فوتوشوب، وتصميم واجهات','🎬'),
+      ('general','النقاشات العامة','أي حاجة مش داخلة في التصنيفات التانية','💬')
+      on conflict (id) do nothing`);
     ok = true;
     console.log('[db] ready');
   } catch (e) {
@@ -107,6 +135,30 @@ async function totals() {
   return r ? r.rows[0] : null;
 }
 
+async function listCommunities(sid) {
+  const r = await q(`select c.id, c.name, c.description, c.icon,
+      (select count(*) from community_members m where m.community = c.id) as members,
+      exists(select 1 from community_members m where m.community = c.id and m.sid = $1) as joined
+    from communities c order by c.id`, [sid || '']);
+  return r ? r.rows : null;
+}
+async function joinCommunity(id, sid) {
+  await q('insert into community_members(community, sid) values ($1,$2) on conflict do nothing', [id, sid]);
+  const r = await q('select count(*)::int as members from community_members where community=$1', [id]);
+  return r ? r.rows[0].members : null;
+}
+async function leaveCommunity(id, sid) {
+  await q('delete from community_members where community=$1 and sid=$2', [id, sid]);
+}
+async function addCommunityMessage(id, sid, username, body) {
+  const r = await q('insert into community_messages(community, sid, username, body) values ($1,$2,$3,$4) returning id, created_at', [id, sid, username, body]);
+  return r ? r.rows[0] : null;
+}
+async function communityMessages(id, limit) {
+  const r = await q('select sid, username, body, created_at from community_messages where community=$1 order by id desc limit $2', [id, limit || 50]);
+  return r ? r.rows.reverse() : null;
+}
+
 async function getProfile(sid) {
   const r = await q('select username, bio, interests, avatar, privacy from profiles where sid=$1', [sid]);
   return r && r.rows[0] ? r.rows[0] : null;
@@ -119,4 +171,5 @@ async function saveProfile(sid, p) {
   return r && r.rows[0] ? r.rows[0] : null;
 }
 
-module.exports = { init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile, isReady: () => ok };
+module.exports = { init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+  listCommunities, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages, isReady: () => ok };

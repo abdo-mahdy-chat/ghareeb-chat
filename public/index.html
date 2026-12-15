@@ -87,6 +87,11 @@
         </ol>
       </section>
 
+      <section class="how" id="commSection">
+        <h2>المجتمعات</h2>
+        <div class="comm-list" id="commList"></div>
+      </section>
+
       <nav class="links">
         <a href="/how">كيف تتم المطابقة</a><span>·</span>
         <button id="linkPrivate">غرفة خاصة بلينك</button><span>·</span>
@@ -115,6 +120,24 @@
       <p class="sub" id="queueInfo">لو الرقم ١ يبقى انت لوحدك — ابعت الرابط لصاحبك يخش معاك.</p>
       <p class="tiny" style="margin-top:0">ممكن تاخد ثانية. سيب الشاشة مفتوحة.</p>
       <button class="btn ghost" id="btnCancel">إلغاء</button>
+    </section>
+
+    <!-- ============ community ============ -->
+    <section id="screen-community" class="screen">
+      <div class="chatbar">
+        <button class="btn ghost" id="btnCommBack" style="padding:8px 12px;font-size:14px">رجوع</button>
+        <div class="who">
+          <div class="who-txt">
+            <span id="commName">مجتمع</span>
+            <span class="conn-state" id="commMembers"></span>
+          </div>
+        </div>
+      </div>
+      <div class="messages" id="commMessages"></div>
+      <form class="composer" id="commForm">
+        <input id="commInput" placeholder="اكتب في المجتمع…" autocomplete="off" maxlength="1000">
+        <button type="submit" class="btn primary">إرسال</button>
+      </form>
     </section>
 
     <!-- ============ chat ============ -->

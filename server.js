@@ -275,8 +275,7 @@ function openRoom(a, b, kind) {
   a.passport.add(b.country);
   b.passport.add(a.country);
 
-  const icebreaker = ICEBREAKERS[Math.floor(Math.random() * ICEBREAKERS.length)];
-  room.icebreaker = icebreaker;
+  // السؤال الافتتاحي اتشال بطلب من صاحب الموقع — الشات يبدأ فاضي
   const pair = [[a, b], [b, a]];
   for (const [self, other] of pair) {
     send(self.ws, {
@@ -290,7 +289,6 @@ function openRoom(a, b, kind) {
         flag: flagOf(other.country),
         city: other.city || null
       },
-      icebreaker,
       history: room.msgs
     });
     pushState(self);
@@ -313,6 +311,20 @@ function endRoom(roomId, reason, notifyId) {
   for (const pr of privateRooms.values()) {
     if (pr.roomId === roomId) { pr.roomId = null; }
   }
+}
+
+const COMMUNITY_SEED = [
+  { id: 'football', name: 'كرة القدم', description: 'ماتشات، تحليلات، وأخبار الكورة', icon: '⚽' },
+  { id: 'tech', name: 'التكنولوجيا', description: 'موبايلات، برمجة، وذكاء اصطناعي', icon: '💻' },
+  { id: 'games', name: 'الألعاب', description: 'ألعاب موبايل وكونسول وتجارب لعب', icon: '🎮' },
+  { id: 'design', name: 'المونتاج والتصميم', description: 'مونتاج، فوتوشوب، وتصميم واجهات', icon: '🎬' },
+  { id: 'general', name: 'النقاشات العامة', description: 'أي حاجة مش داخلة في التصنيفات التانية', icon: '💬' }
+];
+const communityState = new Map();
+
+function communityBucket(id) {
+  if (!communityState.has(id)) communityState.set(id, { members: new Set(), msgs: [] });
+  return communityState.get(id);
 }
 
 /* ------------------------------------------------------------------- http */
@@ -351,6 +363,33 @@ function sidFromToken(req) {
   const t = (req.body && req.body.token) || req.query.token;
   return t && tokens.has(t) ? tokens.get(t) : null;
 }
+
+app.get('/api/communities', async (req, res) => {
+  const sid = sidFromToken(req) || '';
+  res.set('cache-control', 'no-store');
+  const fromDb = await db.listCommunities(sid);
+  if (fromDb) {
+    return res.json({ ok: true, persistent: true, communities: fromDb.map(c => ({
+      id: c.id, name: c.name, description: c.description, icon: c.icon,
+      members: Number(c.members), joined: Boolean(c.joined)
+    })) });
+  }
+  res.json({ ok: true, persistent: false, communities: COMMUNITY_SEED.map(c => {
+    const b = communityBucket(c.id);
+    return { ...c, members: b.members.size, joined: b.members.has(sid) };
+  }) });
+});
+
+app.post('/api/communities/join', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ error: 'no_session' });
+  const id = String((req.body && req.body.id) || '');
+  if (!COMMUNITY_SEED.some(c => c.id === id)) return res.status(400).json({ error: 'bad_community' });
+  const bucket = communityBucket(id);
+  bucket.members.add(sid);
+  const members = await db.joinCommunity(id, sid);
+  res.json({ ok: true, members: members == null ? bucket.members.size : Number(members) });
+});
 
 app.get('/api/profile', async (req, res) => {
   const sid = sidFromToken(req);
@@ -707,6 +746,41 @@ function handle(s, m) {
       if (room.msgs.length > 200) room.msgs.shift();
       send(s.ws, { type: 'msg', id: mid, text, mine: true, ts: now });
       if (other) send(other.ws, { type: 'msg', id: mid, text, mine: false, ts: now });
+      break;
+    }
+    case 'joinCommunity': {
+      const id = String(m.id || '');
+      if (!COMMUNITY_SEED.some(c => c.id === id)) return;
+      s.community = id;
+      const bucket = communityBucket(id);
+      bucket.members.add(s.id);
+      send(s.ws, { type: 'communityJoined', id, members: bucket.members.size, history: bucket.msgs.slice(-50) });
+      db.joinCommunity(id, s.id);
+      break;
+    }
+    case 'leaveCommunity': {
+      s.community = null;
+      break;
+    }
+    case 'communityMsg': {
+      const id = String(m.id || '');
+      if (!s.community || s.community !== id) return;
+      const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
+      if (!text) return;
+      const now = Date.now();
+      if (now - (s.lastCommunityMsgAt || 0) < 400) return;
+      s.lastCommunityMsgAt = now;
+      const bucket = communityBucket(id);
+      const prof = s.profile || {};
+      const name = prof.username && (prof.privacy || 'public') !== 'anonymous' ? prof.username : `غريب من ${countryName(s.country)}`;
+      const entry = { id: crypto.randomBytes(4).toString('hex'), sid: s.id, name, text, ts: now };
+      bucket.msgs.push(entry);
+      if (bucket.msgs.length > 200) bucket.msgs.shift();
+      db.addCommunityMessage(id, s.id, name, text);
+      for (const memberId of bucket.members) {
+        const u = sessions.get(memberId);
+        if (u && u.ws && u.community === id) send(u.ws, { type: 'communityMsg', ...entry, mine: u.id === s.id });
+      }
       break;
     }
     case 'typing': {
