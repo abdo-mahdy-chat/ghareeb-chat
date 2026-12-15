@@ -126,8 +126,7 @@ function createSession(country, inviteCode) {
   };
   sessions.set(id, s);
   tokens.set(s.token, id);
-  counters.visitors += 1;
-  db.trackVisitor(id, s.country);
+
 
   if (inviteCode) {
     const inviterId = [...sessions.values()].find(x => x.inviteCode === String(inviteCode).toUpperCase() && x.id !== id);
@@ -161,7 +160,13 @@ function pushState(s) {
 
 function onlineCount() {
   let n = 0;
-  for (const s of sessions.values()) if (s.ws) n += 1;
+  for (const s of sessions.values()) if (s.ws && !s.internal) n += 1;
+  return n;
+}
+
+function queueCount() {
+  let n = 0;
+  for (const id of queue) { const s = sessions.get(id); if (s && !s.internal) n += 1; }
   return n;
 }
 
@@ -248,7 +253,7 @@ function tryMatch() {
 function openRoom(a, b, kind) {
   chargeMatch(a); chargeMatch(b);
   counters.matches += 1;
-  db.trackMatch(a.id, b.id, kind);
+  if (!a.internal && !b.internal) db.trackMatch(a.id, b.id, kind);
   const room = {
     id: newId(),
     kind,
@@ -312,6 +317,9 @@ app.post('/api/session', (req, res) => {
   let s = token && tokens.has(token) ? sessions.get(tokens.get(token)) : null;
   let created = false;
   if (!s) { s = createSession(countryFromReq(req), invite); created = true; }
+  const isTest = Boolean((req.body && req.body.test) || req.query.test || req.headers['x-ghareeb-test']);
+  if (isTest || adminToken(req)) s.internal = true;
+  if (created && !s.internal) { counters.visitors += 1; db.trackVisitor(s.id, s.country); }
   if (created) {
     if (override && /^[A-Za-z]{2}$/.test(override)) {
       s.country = override.toUpperCase();
@@ -337,8 +345,8 @@ app.get('/api/stats', async (req, res) => {
   res.set('cache-control', 'no-store');
   const t = await db.totals();
   res.json({
-    online: [...sessions.values()].filter(s => s.ws).length,
-    queue: queue.length,
+    online: onlineCount(),
+    queue: queueCount(),
     persistent: Boolean(t),
     visitors: t ? Number(t.visitors) : counters.visitors,   // visitors total
     matches: t ? Number(t.matches) : counters.matches,
@@ -456,7 +464,8 @@ app.get('/api/admin/state', requireAdmin, (req, res) => {
     now,
     uptimeSec: Math.round(process.uptime()),
     stats: {
-      online: all.filter(s => s.ws).length,
+      online: onlineCount(),
+      internal: all.filter(s => s.ws && s.internal).length,
       sessions: all.length,
       queue: queue.length,
       rooms: rooms.size,
@@ -471,6 +480,7 @@ app.get('/api/admin/state', requireAdmin, (req, res) => {
         country: s.country,
         gender: s.gender,
         online: Boolean(s.ws),
+        internal: Boolean(s.internal),
         state: s.roomId ? 'chat' : (s.queued ? 'queue' : 'idle'),
         roomId: s.roomId,
         credits: s.credits,
@@ -650,7 +660,7 @@ function handle(s, m) {
       const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
       if (!text) return;
       counters.messages += 1;
-      db.trackMessage(s.id, room.a === s.id ? room.b : room.a, room.id, text);
+      if (!s.internal) db.trackMessage(s.id, room.a === s.id ? room.b : room.a, room.id, text);
       const otherId = room.a === s.id ? room.b : room.a;
       const other = sessions.get(otherId);
       const mid = crypto.randomBytes(4).toString('hex');
