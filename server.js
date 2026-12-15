@@ -8,7 +8,7 @@ const { WebSocketServer } = require('ws');
 
 const app = express();
 app.set('trust proxy', true);
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));   // الصور والرسايل الصوتية بتيجي base64 في JSON
 
 /* الـmanifest لازم يترجع بنوع application/manifest+json عشان كروم يعتبره صالح */
 app.get('/manifest.json', (req, res) => {
@@ -623,6 +623,30 @@ app.post('/api/communities/join', async (req, res) => {
 });
 
 /* ---------------- محادثات محفوظة ---------------- */
+/* ---------------- حظر وإبلاغ ---------------- */
+app.post('/api/block', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const target = String((req.body && req.body.target) || '');
+  if (!target || target === sid) return res.status(400).json({ ok: false, error: 'bad_target' });
+  const s = sessions.get(sid);
+  if (s) s.blocked.add(target);
+  await db.addBlock(sid, target);
+  res.json({ ok: true });
+});
+
+app.post('/api/report', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const target = String((req.body && req.body.target) || '');
+  const reason = String((req.body && req.body.reason) || 'بلاغ').slice(0, 120);
+  if (!target) return res.status(400).json({ ok: false, error: 'bad_target' });
+  await db.addReport(sid, target, reason);
+  reports.push({ id: crypto.randomBytes(4).toString('hex'), at: Date.now(), byId: sid, targetId: target, reason });
+  console.log('[report]', sid.slice(0, 6), '->', target.slice(0, 6), reason);
+  res.json({ ok: true });
+});
+
 /* ---------------- الصور ---------------- */
 app.post('/api/upload', async (req, res) => {
   const sid = sidFromToken(req);

@@ -414,3 +414,31 @@ button,a{-webkit-tap-highlight-color:transparent}
 
 .voice-note audio{max-width:230px;margin-top:6px}
 .recording{background:#B8323C !important;color:#fff !important}
+
+
+/* ---------------- الوضع النهاري ---------------- */
+html,body{overflow-x:hidden}
+body.light{background:#F4F4F5;color:#111214}
+body.light #app,body.light main,body.light .screen,body.light .live-stage,body.light .how{background:#F4F4F5;color:#111214}
+body.light .topbar,body.light header{background:#fff;border-color:#D4D4D8}
+body.light .stat,body.light .panel,body.light .card,body.light .sheet{background:#fff;border-color:#D4D4D8;color:#111214}
+body.light .stat span,body.light h1,body.light h2,body.light h3,body.light b{color:#111214}
+body.light .chips button{background:#fff;border-color:#D4D4D8;color:#111214}
+body.light .chips button.on{background:#B8323C;color:#fff;border-color:#B8323C}
+body.light .btn.ghost{background:#fff;color:#111214;border-color:#D4D4D8}
+body.light .msg.them{background:#E4E4E7;color:#111214}
+body.light .msg.me{background:#B8323C;color:#fff}
+body.light .chatbar,body.light .voice-bar,body.light .composer{background:#fff;border-color:#D4D4D8}
+body.light input,body.light select{background:#fff;color:#111214;border-color:#D4D4D8}
+body.light .live-tile,body.light .chat-row,body.light .comm-card{background:#fff;border-color:#D4D4D8}
+body.light .live-tile .nm,body.light .chat-row b{color:#111214}
+body.light .hint,body.light .tiny,body.light .sub{color:#52525B}
+body.light .live-chat .msg{background:rgba(255,255,255,.9);border-color:#D4D4D8}
+.sheet-actions{
+  position:fixed;left:50%;bottom:80px;transform:translateX(-50%);z-index:9999;
+  background:#1B1C1F;border:1px solid #333438;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:180px;
+}
+body.light .sheet-actions{background:#fff;border-color:#D4D4D8}
+
+#btnTheme{font-size:12px;padding:6px 10px;flex:none}
+.brand{flex-wrap:wrap;gap:6px}

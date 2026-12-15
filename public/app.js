@@ -95,6 +95,29 @@ function makeBackBtn(extra) {
   return b;
 }
 
+
+/* ---------------- وضع ليلي / نهاري ---------------- */
+function applyTheme(mode) {
+  const light = mode === 'light';
+  document.documentElement.classList.toggle('light', light);
+  document.body.classList.toggle('light', light);
+  const b = document.getElementById('btnTheme');
+  if (b) b.textContent = light ? '🌙 ليلي' : '☀️ نهاري';
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', light ? '#F4F4F5' : '#B8323C');
+}
+
+function initTheme() {
+  const saved = localStorage.getItem('rc_theme') || 'dark';
+  applyTheme(saved);
+  const b = document.getElementById('btnTheme');
+  if (b) b.onclick = () => {
+    const next = (localStorage.getItem('rc_theme') || 'dark') === 'dark' ? 'light' : 'dark';
+    localStorage.setItem('rc_theme', next);
+    applyTheme(next);
+  };
+}
+
 function initBackUI() {
   // ارتفاع الهيدر الفعلي عشان شاشة الغرفة تاخد باقي الشاشة بالظبط
   const hdr = document.querySelector('.topbar') || document.querySelector('header');
@@ -712,6 +735,35 @@ function renderRooms(list) {
 
 
 
+
+/* ---------------- حظر وإبلاغ ---------------- */
+async function blockPartner(partner) {
+  if (!partner) return;
+  await fetch('/api/block', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, target: partner }) });
+  toast('اتحظر — مش هيظهرلك تاني');
+  show('home');
+}
+
+async function reportPartner(partner, reason) {
+  if (!partner) return;
+  await fetch('/api/report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, target: partner, reason }) });
+  toast('البلاغ وصل للإدارة');
+}
+
+function threadActionsMenu(partner) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sheet-actions';
+  const r1 = document.createElement('button'); r1.className = 'btn ghost'; r1.textContent = 'بلّغ عنه';
+  r1.onclick = () => { reportPartner(partner, 'بلاغ من المحادثة'); wrap.remove(); };
+  const r2 = document.createElement('button'); r2.className = 'btn danger'; r2.textContent = 'احظره';
+  r2.onclick = () => { blockPartner(partner); wrap.remove(); };
+  const r3 = document.createElement('button'); r3.className = 'btn ghost'; r3.textContent = 'إلغاء';
+  r3.onclick = () => wrap.remove();
+  wrap.appendChild(r1); wrap.appendChild(r2); wrap.appendChild(r3);
+  document.body.appendChild(wrap);
+  setTimeout(() => wrap.remove(), 8000);
+}
+
 /* ---------------- رسايل صوتية ---------------- */
 let recorder = null, recChunks = [], recStart = 0;
 
@@ -774,9 +826,10 @@ async function pickAndUploadImage() {
           method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ token, dataUrl })
         });
-        const d = await r.json();
-        if (d && d.ok) return resolve(d.id);
-        toast(d && d.error === 'too_big' ? 'الصورة كبيرة — جرب صورة أصغر' : 'مش قادر أرفع الصورة');
+        let d = null;
+        try { d = await r.json(); } catch (_) {}
+        if (r.ok && d && d.ok) return resolve(d.id);
+        toast(r.status === 413 || (d && d.error === 'too_big') ? 'الصورة كبيرة — جرب صورة أصغر' : 'مش قادر أرفع الصورة');
         resolve(null);
       } catch (_) { toast('فشل رفع الصورة'); resolve(null); }
     };
@@ -1307,7 +1360,10 @@ $('#btnInvite').onclick = () => {
 };
 
 $$('[data-close]').forEach(b => b.onclick = closeModals);
+initTheme();
 initBackUI();
+
+$('#threadMenu') && ($('#threadMenu').onclick = () => { if (threadPartner) threadActionsMenu(threadPartner); });
 
 $('#threadForm') && $('#threadForm').addEventListener('submit', async (e) => {
   e.preventDefault();
