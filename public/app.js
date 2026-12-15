@@ -115,11 +115,16 @@ function onEvent(m) {
     case 'ready':
       state = m.state;
       renderState();
+      if (typeof m.online === 'number') $('#onlineCount').textContent = m.online;
       if (pendingRoom) {
         wsSend({ type: 'joinPrivate', code: pendingRoom });
         pendingRoom = null;
         history.replaceState({}, '', '/');
       }
+      break;
+
+    case 'online':
+      $('#onlineCount').textContent = m.count;
       break;
 
     case 'state':

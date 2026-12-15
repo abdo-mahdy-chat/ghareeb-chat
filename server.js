@@ -125,6 +125,17 @@ function pushState(s) {
   if (s && s.ws) send(s.ws, { type: 'state', state: stateOf(s) });
 }
 
+function onlineCount() {
+  let n = 0;
+  for (const s of sessions.values()) if (s.ws) n += 1;
+  return n;
+}
+
+function broadcastOnline() {
+  const n = onlineCount();
+  for (const s of sessions.values()) if (s.ws) send(s.ws, { type: 'online', count: n });
+}
+
 function send(ws, obj) {
   if (ws && ws.readyState === 1) {
     try { ws.send(JSON.stringify(obj)); } catch (_) {}
@@ -412,7 +423,8 @@ wss.on('connection', (ws, req) => {
   if (banned.has(s.id)) { send(ws, { type: 'fatal', error: 'banned' }); ws.close(); return; }
   if (s.ws && s.ws !== ws) { try { s.ws.close(); } catch (_) {} }
   s.ws = ws;
-  send(ws, { type: 'ready', state: stateOf(s), sessionId: s.id });
+  send(ws, { type: 'ready', state: stateOf(s), sessionId: s.id, online: onlineCount() });
+  broadcastOnline();
 
   // resume an active room after a refresh
   if (s.roomId && rooms.has(s.roomId)) {
@@ -439,6 +451,7 @@ wss.on('connection', (ws, req) => {
     if (s.ws === ws) s.ws = null;
     dequeue(s.id);
     if (s.roomId) endRoom(s.roomId, 'disconnected', s.id);
+    broadcastOnline();
   });
 });
 

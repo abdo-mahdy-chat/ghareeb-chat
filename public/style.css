@@ -197,3 +197,7 @@ body:fullscreen #app{max-width:none}
 .tools .ico{width:21px;height:21px}
 .btn .ico{width:19px;height:19px;vertical-align:-4px;margin-inline-end:2px}
 #btnMute.off .ico{opacity:.55}
+
+.online-pill{display:inline-flex;align-items:center;gap:5px;cursor:default}
+.online-pill .ico{width:17px;height:17px;color:var(--acc)}
+.online-pill b{font-size:16px}
