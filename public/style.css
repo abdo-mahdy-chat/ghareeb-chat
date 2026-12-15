@@ -105,8 +105,8 @@ h3{font-size:22px;margin:0 0 14px}
   min-height:44vh;max-height:calc(100vh - 330px);
 }
 .msg{max-width:82%;padding:11px 15px;border-radius:16px;font-size:17px;word-wrap:break-word;white-space:pre-wrap}
-.msg.them{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-top-right-radius:6px}
-.msg.me{align-self:flex-end;background:var(--acc);color:#fff;font-weight:500;border-top-left-radius:6px}
+.msg.them{align-self:flex-start;margin-left:0;margin-right:auto;background:var(--card);border:1px solid var(--line);border-top-right-radius:6px}
+.msg.me{align-self:flex-end;margin-right:0;margin-left:auto;background:var(--acc);color:#fff;font-weight:500;border-top-left-radius:6px}
 .msg.sys{align-self:center;background:transparent;color:var(--dim);font-size:14px;text-align:center;border:1px dashed var(--line);padding:8px 14px}
 
 .typing{
@@ -442,3 +442,7 @@ body.light .sheet-actions{background:#fff;border-color:#D4D4D8}
 
 #btnTheme{font-size:12px;padding:6px 10px;flex:none}
 .brand{flex-wrap:wrap;gap:6px}
+
+/* توحيد اتجاه الرسايل في الغرف والمحادثات: رسايلي دايمًا يمين، الباقي شمال */
+.live-chat .msg.me,#commMessages .msg.me,#threadMessages .msg.me{margin-left:auto !important;margin-right:0 !important}
+.live-chat .msg.them,#commMessages .msg.them,#threadMessages .msg.them{margin-right:auto !important;margin-left:0 !important}
