@@ -258,7 +258,7 @@ function onEvent(m) {
       roomId = null;
       $('#onlineDot').classList.add('off');
       addMsg(labels[m.reason] || 'الشات اتقفل', 'sys');
-      setTimeout(() => { show('home'); startRequeue(3); }, 1400);
+      setTimeout(() => { show('home'); startRequeue(3); }, 1200);
       break;
     }
 
@@ -296,8 +296,9 @@ function onEvent(m) {
       break;
 
     case 'fatal':
-      localStorage.removeItem('rc_token');
-      location.reload();
+      replaced = true;
+      toast(m.error === 'kicked' ? 'الجلسة اتقفلت من الإدارة' : 'الجلسة اتقفلت', 4000);
+      setTimeout(() => { localStorage.removeItem('rc_token'); location.reload(); }, 1500);
       break;
   }
 }

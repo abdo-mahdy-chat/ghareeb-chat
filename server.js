@@ -507,6 +507,18 @@ app.post('/api/admin/ban', requireAdmin, (req, res) => {
   res.json({ ok: true, banned: banned.size });
 });
 
+app.post('/api/admin/kick', requireAdmin, (req, res) => {
+  const id = String((req.body && req.body.sessionId) || '');
+  const s = sessions.get(id);
+  if (!s) return res.status(404).json({ error: 'not_found' });
+  dequeue(id);
+  if (s.roomId) endRoom(s.roomId, 'disconnected', id);
+  if (s.ws) { try { send(s.ws, { type: 'fatal', error: 'kicked' }); s.ws.close(); } catch (_) {} }
+  s.ws = null;
+  broadcastOnline();
+  res.json({ ok: true });
+});
+
 app.post('/api/admin/unban', requireAdmin, (req, res) => {
   const id = String((req.body && req.body.sessionId) || '');
   banned.delete(id);

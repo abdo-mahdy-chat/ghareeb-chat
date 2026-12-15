@@ -91,7 +91,8 @@ function render(d) {
       <td>${u.credits}</td>
       <td>${u.banned
         ? `<button class="btn tiny" data-unban="${esc(u.id)}">فك الحظر</button>`
-        : `<button class="btn danger tiny" data-ban="${esc(u.id)}">حظر</button>`}</td>
+        : `<button class="btn danger tiny" data-ban="${esc(u.id)}">حظر</button>`}
+        ${u.online ? `<button class="btn tiny" data-kick="${esc(u.id)}">اطرد الجلسة</button>` : ''}</td>
     </tr>`).join('') : '<tr><td colspan="6" class="empty">مفيش حد متصل دلوقتي</td></tr>';
 
   $('#reportsList').innerHTML = d.reports.length ? d.reports.map(r => `
@@ -126,6 +127,12 @@ function render(d) {
 }
 
 document.addEventListener('click', async e => {
+  const kick = e.target.closest('[data-kick]');
+  if (kick) {
+    await api('/api/admin/kick', { sessionId: kick.dataset.kick });
+    refresh();
+    return;
+  }
   const ban = e.target.closest('[data-ban]');
   const unban = e.target.closest('[data-unban]');
   const del = e.target.closest('[data-del]');
