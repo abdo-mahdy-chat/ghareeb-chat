@@ -561,6 +561,15 @@ function communityOnlineCount(id) {
   return n;
 }
 
+function communityWho(id, limit = 3) {
+  const names = [];
+  for (const s of sessions.values()) {
+    if (s.ws && s.community === id) names.push(sessionDisplayName(s));
+    if (names.length >= limit) break;
+  }
+  return names;
+}
+
 app.get('/api/communities', async (req, res) => {
   const sid = sidFromToken(req) || '';
   res.set('cache-control', 'no-store');
@@ -569,13 +578,14 @@ app.get('/api/communities', async (req, res) => {
     const rows = fromDb.filter(c => c.id !== 'design').map(c => ({
       id: c.id, name: c.name, description: c.description, icon: c.icon,
       members: Number(c.members), joined: Boolean(c.joined),
-      online: communityOnlineCount(c.id)
+      online: communityOnlineCount(c.id),
+      who: communityWho(c.id)
     })).sort((a, b) => (b.online - a.online) || (b.members - a.members));
     return res.json({ ok: true, persistent: true, communities: rows });
   }
   res.json({ ok: true, persistent: false, communities: COMMUNITY_SEED.filter(c => c.id !== 'design').map(c => {
     const b = communityBucket(c.id);
-    return { ...c, members: b.members.size, joined: b.members.has(sid), online: communityOnlineCount(c.id) };
+    return { ...c, members: b.members.size, joined: b.members.has(sid), online: communityOnlineCount(c.id), who: communityWho(c.id) };
   }) });
 });
 

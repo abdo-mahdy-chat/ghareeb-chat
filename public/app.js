@@ -128,7 +128,7 @@ function startRequeue(sec) {
   clearInterval(requeueTimer);
   let n = sec;
   const tick = () => {
-    if (n <= 0) { clearInterval(requeueTimer); requeueTimer = null; autoJoin(); return; }
+    if (n <= 0) { clearInterval(requeueTimer); requeueTimer = null; show('home'); return; }
     toast(`هنوصلك بحد تاني خلال ${n}…`, 1100);
     n -= 1;
   };
@@ -288,8 +288,7 @@ function onEvent(m) {
       state = m.state;
       renderState();
       if (typeof m.online === 'number') $('#onlineCount').textContent = m.online;
-      // دخول تلقائي للطابور أول ما الموقع يفتح أو الاتصال يرجع
-      autoJoin();
+      // البحث بيبدأ بس لما المستخدم يدوس "ابدأ الدردشة" — مفيش دخول تلقائي
       if (pendingRoom) {
         wsSend({ type: 'joinPrivate', code: pendingRoom });
         pendingRoom = null;
@@ -641,7 +640,8 @@ function renderRooms(list) {
     card.querySelector('b').textContent = c.name;
     commCache[c.id] = c;
     card.querySelector('p').textContent = c.description || '';
-    card.querySelector('.comm-meta').textContent = roomLabel(c.online || 0);
+    const who = (c.who || []).filter(Boolean);
+    card.querySelector('.comm-meta').textContent = roomLabel(c.online || 0) + (who.length ? ' · ' + who.join('، ') : '');
     const btn = document.createElement('button');
     btn.className = 'btn ' + ((c.online || 0) > 0 ? 'primary' : 'ghost');
     btn.textContent = 'ادخل';
@@ -697,22 +697,38 @@ function newPeer(sid, polite) {
   voice.peers.set(sid, pc);
   if (voice.local) voice.local.getTracks().forEach(tr => pc.addTrack(tr, voice.local));
   voiceUi();
+  pc.pendingCandidates = [];
   pc.onicecandidate = (e) => {
     if (e.candidate) wsSend({ type: 'voiceSignal', to: sid, data: { candidate: e.candidate } });
   };
+  pc.onicegatheringstatechange = () => console.log('[voice] iceGathering', sid, pc.iceGatheringState);
+  pc.oniceconnectionstatechange = () => console.log('[voice] iceConnection', sid, pc.iceConnectionState);
   pc.ontrack = (e) => {
     let audio = document.getElementById('remoteAudio-' + sid);
+    if (!audio && voice.audioEl && !voice.audioEl.srcObject) {
+      audio = voice.audioEl;
+      audio.id = 'remoteAudio-' + sid;
+    }
     if (!audio) {
       audio = document.createElement('audio');
       audio.id = 'remoteAudio-' + sid;
       audio.autoplay = true;
-      audio.playsInline = true;
+      audio.setAttribute('playsinline', '');
+      audio.setAttribute('webkit-playsinline', '');
+      audio.muted = false;
+      audio.volume = 1;
       document.body.appendChild(audio);
     }
     audio.srcObject = e.streams[0];
-    audio.play().catch(() => {});
+    audio.play().then(() => console.log('[voice] remote audio playing', sid))
+      .catch((err) => {
+        console.log('[voice] remote audio play blocked:', err && err.name);
+        showUnmuteHint();
+      });
+    console.log('[voice] remote tracks', sid, e.streams[0].getAudioTracks().length, e.streams[0].getAudioTracks().map(x => x.readyState).join(','));
   };
   pc.onconnectionstatechange = () => {
+    console.log('[voice] connection', sid, pc.connectionState);
     if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) {
       pc.close();
       voice.peers.delete(sid);
@@ -720,6 +736,24 @@ function newPeer(sid, polite) {
     voiceUi();
   };
   return pc;
+}
+
+
+function showUnmuteHint() {
+  let btn = document.getElementById('btnUnmuteAudio');
+  if (btn) { btn.classList.remove('hidden'); return; }
+  btn = document.createElement('button');
+  btn.id = 'btnUnmuteAudio';
+  btn.className = 'btn primary small';
+  btn.type = 'button';
+  btn.textContent = '🔊 شغّل الصوت';
+  btn.style.cssText = 'position:fixed;bottom:96px;left:50%;transform:translateX(-50%);z-index:9999';
+  btn.onclick = async () => {
+    const auds = [...document.querySelectorAll('audio[id^="remoteAudio-"]')];
+    for (const a of auds) { a.muted = false; try { await a.play(); } catch (_) {} }
+    btn.remove();
+  };
+  document.body.appendChild(btn);
 }
 
 async function startVoice() {
@@ -730,9 +764,22 @@ async function startVoice() {
     toast('محتاج إذن المايك عشان تتكلم صوت');
     return;
   }
+  const at = voice.local.getAudioTracks();
+  console.log('[voice] local mic tracks', at.length, at.map(x => x.readyState + '/' + (x.enabled ? 'on' : 'off')).join(','));
+  if (!at.length) { toast('مفيش مايك متاح على الجهاز'); stopVoice(false); return; }
   voice.active = true;
   voice.room = currentCommunity;
   voice.muted = false;
+  // عنصر صوت جاهز من نفس لمسة المستخدم — الموبايل بيمنع تشغيل عنصر جديد بعد كده
+  if (!voice.audioEl) {
+    voice.audioEl = document.createElement('audio');
+    voice.audioEl.id = 'remoteAudio-main';
+    voice.audioEl.autoplay = true;
+    voice.audioEl.setAttribute('playsinline', '');
+    voice.audioEl.setAttribute('webkit-playsinline', '');
+    voice.audioEl.volume = 1;
+    document.body.appendChild(voice.audioEl);
+  }
   wsSend({ type: 'voiceJoin', id: currentCommunity });
   voiceUi();
 }
@@ -742,6 +789,7 @@ function stopVoice(sendLeave = true) {
   voice.peers.forEach(pc => { try { pc.close(); } catch (_) {} });
   voice.peers.clear();
   document.querySelectorAll('audio[id^="remoteAudio-"]').forEach(a => { a.srcObject = null; a.remove(); });
+  if (voice.audioEl) { try { voice.audioEl.srcObject = null; voice.audioEl.remove(); } catch (_) {} voice.audioEl = null; }
   if (voice.local) { voice.local.getTracks().forEach(t => t.stop()); voice.local = null; }
   voice.active = false;
   voice.room = null;
@@ -756,13 +804,17 @@ async function handleVoiceSignal(from, data) {
   try {
     if (data.sdp) {
       await pc.setRemoteDescription(data.sdp);
+      // لازم نصّف الطلبات اللي وصلت قبل الوصف البعيد بدل ما نرميها
+      for (const c of (pc.pendingCandidates || [])) { try { await pc.addIceCandidate(c); } catch (_) {} }
+      pc.pendingCandidates = [];
       if (data.sdp.type === 'offer') {
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         wsSend({ type: 'voiceSignal', to: from, data: { sdp: pc.localDescription } });
       }
     } else if (data.candidate) {
-      await pc.addIceCandidate(data.candidate);
+      if (!pc.remoteDescription) { (pc.pendingCandidates = pc.pendingCandidates || []).push(data.candidate); }
+      else { await pc.addIceCandidate(data.candidate); }
     }
   } catch (_) {}
 }
