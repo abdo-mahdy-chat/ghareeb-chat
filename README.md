@@ -90,12 +90,6 @@ package.json           الاعتماديات: express + ws
 render.yaml            إعداد نشر تلقائي على Render
 Dockerfile             نشر بالدوكر
 .env.example           أسماء متغيرات البيئة (بدون أي قيم حقيقية)
-test-logic.js          اختبار بروتوكول السيرفر (بدون متصفح)
-```
-
-## ٥) اختبار البروتوكول
-```
-npm run test:logic
 ```
 
 ## ٦) ملاحظات تقنية
