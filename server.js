@@ -1,6 +1,7 @@
 'use strict';
 const express = require('express');
 const http = require('http');
+const db = require('./db');
 const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
@@ -125,6 +126,8 @@ function createSession(country, inviteCode) {
   };
   sessions.set(id, s);
   tokens.set(s.token, id);
+  counters.visitors += 1;
+  db.trackVisitor(id, s.country);
 
   if (inviteCode) {
     const inviterId = [...sessions.values()].find(x => x.inviteCode === String(inviteCode).toUpperCase() && x.id !== id);
@@ -245,6 +248,7 @@ function tryMatch() {
 function openRoom(a, b, kind) {
   chargeMatch(a); chargeMatch(b);
   counters.matches += 1;
+  db.trackMatch(a.id, b.id, kind);
   const room = {
     id: newId(),
     kind,
@@ -329,13 +333,18 @@ app.get('/api/session', (req, res) => {
   res.json({ token: s.token, state: stateOf(s) });
 });
 
-app.get('/api/stats', (req, res) => {
+app.get('/api/stats', async (req, res) => {
   res.set('cache-control', 'no-store');
+  const t = await db.totals();
   res.json({
     online: [...sessions.values()].filter(s => s.ws).length,
     queue: queue.length,
-    matches: counters.matches,
-    messages: counters.messages,
+    persistent: Boolean(t),
+    visitors: t ? Number(t.visitors) : counters.visitors,   // visitors total
+    matches: t ? Number(t.matches) : counters.matches,
+    messages: t ? Number(t.messages) : counters.messages,
+    visitors24h: t ? Number(t.visitors_24h) : null,
+    matches24h: t ? Number(t.matches_24h) : null,
     sinceSec: Math.round((Date.now() - counters.startedAt) / 1000)
   });
 });
@@ -490,6 +499,7 @@ app.post('/api/admin/ban', requireAdmin, (req, res) => {
   const s = sessions.get(id);
   if (!s) return res.status(404).json({ error: 'not_found' });
   banned.add(id);
+  db.trackBan(id);
   dequeue(id);
   if (s.roomId) endRoom(s.roomId, 'blocked', id);
   send(s.ws, { type: 'fatal', error: 'banned' });
@@ -623,6 +633,7 @@ function handle(s, m) {
       const room = s.roomId ? rooms.get(s.roomId) : null;
       if (!room) { send(s.ws, { type: 'error', code: 'no_room', text: 'مفيش شات شغال' }); return; }
       counters.messages += 1;
+      db.trackMessage(s.id, room.a === s.id ? room.b : room.a, room.id, text);
       const now = Date.now();
       if (now - s.lastMsgAt < 250) return;
       s.lastMsgAt = now;
@@ -661,6 +672,7 @@ function handle(s, m) {
         roomId: room.id, reason: String(m.reason || '').slice(0, 60)
       });
       s.blocked.add(otherId);
+      db.trackReport(s.id, otherId, m.reason);
       endRoom(room.id, 'reported', s.id);
       send(s.ws, { type: 'left', reason: 'reported' });
       break;
@@ -716,6 +728,8 @@ setInterval(() => {
     sessions.delete(id); tokens.delete(s.token);
   }
 }, 60 * 1000).unref();
+
+db.init();
 
 server.listen(PORT, () => {
   console.log(`random chat listening on http://localhost:${PORT}`);

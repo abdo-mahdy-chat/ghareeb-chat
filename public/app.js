@@ -459,4 +459,18 @@ $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m)
 $('#btnMute').classList.toggle('off', muted);
 $('#btnMute').classList.toggle('on', muted);
 
+async function loadStats() {
+  try {
+    const r = await fetch('/api/stats', { cache: 'no-store' });
+    const d = await r.json();
+    const set = (id, v) => { const el = document.getElementById(id); if (el && v !== null && v !== undefined) el.textContent = v; };
+    set('statOnline', d.online);
+    set('statQueue', d.queue);
+    set('statMatches', d.matches);
+    set('statVisitors', d.visitors);
+  } catch (_) {}
+}
+loadStats();
+setInterval(loadStats, 15000);
+
 boot();

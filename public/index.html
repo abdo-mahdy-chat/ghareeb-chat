@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0f14">
-<title>غريب — دردشة عشوائية</title>
+<meta name="theme-color" content="#111214">
+<title>غريب — GHAREEB CHAT</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -32,33 +32,57 @@
 
     <!-- ============ home ============ -->
     <section id="screen-home" class="screen active">
-      <h1>اتكلم مع غريب</h1>
-      <p class="sub">نقرة واحدة، غريب واحد، وسؤال يفتح الكلام. تدخل من غير تسجيل ولا حساب، وتدوس ابدأ فيوصلك شخص من مكان تاني.</p>
+      <div class="hero">
+        <div class="logo">
+          <span class="logo-mark">AM</span>
+          <span class="logo-txt"><b>غريب</b><i>GHAREEB CHAT</i></span>
+        </div>
+        <h1>اتكلم مع حد مش تعرفه</h1>
+        <p class="sub">دردشة عشوائية بالعربي: ضغطة واحدة، شخص واحد، وسؤال يفتح الكلام. من غير تسجيل ولا حساب.</p>
+      </div>
 
-      <div class="field">
-        <label>أنا</label>
-        <div class="chips" id="genderChips">
-          <button type="button" data-g="m">ولد</button>
-          <button type="button" data-g="f">بنت</button>
+      <div class="stats-row">
+        <div class="stat-box"><b id="statOnline">0</b><span>متصل دلوقتي</span></div>
+        <div class="stat-box"><b id="statQueue">0</b><span>بيدور دلوقتي</span></div>
+        <div class="stat-box"><b id="statMatches">0</b><span>مطابقة</span></div>
+        <div class="stat-box"><b id="statVisitors">0</b><span>زائر</span></div>
+      </div>
+
+      <div class="card-block">
+        <div class="field">
+          <label>أنا</label>
+          <div class="chips" id="genderChips">
+            <button type="button" data-g="m">ولد</button>
+            <button type="button" data-g="f">بنت</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>بتدور على</label>
+          <div class="chips" id="filterChips">
+            <button type="button" data-f="any">الكل</button>
+            <button type="button" data-f="m">ولد</button>
+            <button type="button" data-f="f">بنت</button>
+          </div>
+          <div class="hint" id="filterHint">المطابقة مجانية وغير محدودة</div>
+        </div>
+
+        <button class="btn primary big" id="btnStart">ابدأ الدردشة</button>
+
+        <div class="row">
+          <button class="btn ghost" id="btnPrivate"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15l6-6"/><path d="M11 6l1-1a4 4 0 0 1 6 6l-1 1"/><path d="M13 18l-1 1a4 4 0 0 1-6-6l1-1"/></svg> غرفة خاصة بلينك</button>
+          <button class="btn ghost" id="btnInvite"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11h16v9H4z"/><path d="M2 7h20v4H2zM12 7v13"/><path d="M12 7S9.5 3 7.5 4.5 9 7 12 7s4.5 1 2.5-2.5S12 7 12 7z"/></svg> لينك العزم</button>
         </div>
       </div>
 
-      <div class="field">
-        <label>بتدور على</label>
-        <div class="chips" id="filterChips">
-          <button type="button" data-f="any">الكل</button>
-          <button type="button" data-f="m">ولد</button>
-          <button type="button" data-f="f">بنت</button>
-        </div>
-        <div class="hint" id="filterHint">مطابقتين مجانيتين للبداية · بعدها كل مطابقة 5 كردت</div>
-      </div>
-
-      <button class="btn primary big" id="btnStart">ابدأ</button>
-
-      <div class="row">
-        <button class="btn ghost" id="btnPrivate"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15l6-6"/><path d="M11 6l1-1a4 4 0 0 1 6 6l-1 1"/><path d="M13 18l-1 1a4 4 0 0 1-6-6l1-1"/></svg> غرفة خاصة بلينك</button>
-        <button class="btn ghost" id="btnInvite"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11h16v9H4z"/><path d="M2 7h20v4H2zM12 7v13"/><path d="M12 7S9.5 3 7.5 4.5 9 7 12 7s4.5 1 2.5-2.5S12 7 12 7z"/></svg> لينك العزم (+10)</button>
-      </div>
+      <section class="how">
+        <h2>إزاي بيشتغل</h2>
+        <ol class="steps">
+          <li><span class="step-n">١</span><div><b>دوس ابدأ</b><p>من غير تسجيل ولا بيانات. اختار "أنا" و"بتدور على" لو حابب.</p></div></li>
+          <li><span class="step-n">٢</span><div><b>نوصّلك بحد</b><p>أول شخص متاح في الطابور، من بلد تانية غالبًا.</p></div></li>
+          <li><span class="step-n">٣</span><div><b>سؤال يفتح الكلام</b><p>بنبدأ بسؤال جاهز، وبعدها الكلام بينكم. فيه تخطي وبلاغ في أي وقت.</p></div></li>
+        </ol>
+      </section>
 
       <nav class="links">
         <a href="/how">كيف تتم المطابقة</a><span>·</span>
@@ -78,7 +102,6 @@
       </div>
     </section>
 
-    <!-- ============ queue ============ -->
     <section id="screen-queue" class="screen">
       <div class="spinner"></div>
       <h2>بندوّر على حد…</h2>
