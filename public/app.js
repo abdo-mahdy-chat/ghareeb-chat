@@ -42,6 +42,10 @@ function applyNav(st) {
   if (prev === 'screen-chat' && view !== 'chat' && roomId) {
     try { wsSend({ type: 'skip' }); } catch (e) {}
   }
+  if (prev === 'screen-community' && view !== 'community' && currentCommunity) {
+    try { wsSend({ type: 'leaveCommunity', id: currentCommunity }); } catch (e) {}
+    currentCommunity = null;
+  }
   if (prev === 'screen-queue' && view !== 'queue') {
     clearInterval(requeueTimer); requeueTimer = null;
     try { wsSend({ type: 'cancel' }); } catch (e) {}
@@ -93,7 +97,8 @@ function initBackUI() {
   window.addEventListener('popstate', (e) => applyNav(e.state));
   $$('.screen').forEach(sec => {
     if (sec.id === 'screen-home') return;
-    if (sec.querySelector(':scope > .back-arrow')) return;
+    if (sec.querySelector('.back-arrow')) return;      // عنده سهم رجوع أصلاً
+    if (sec.querySelector('#btnCommBack')) return;     // شريط المجتمع عنده سهمه
     const bar = sec.querySelector('.chatbar');
     const b = makeBackBtn(bar ? 'in-bar' : 'top');
     if (bar) bar.prepend(b); else sec.prepend(b);
@@ -595,6 +600,7 @@ async function loadCommunities() {
       card.innerHTML = '<span class="comm-ico"></span><div class="comm-info"><b></b><p></p><div class="comm-meta"></div></div>';
       card.querySelector('.comm-ico').textContent = c.icon || '💬';
       card.querySelector('b').textContent = c.name;
+      commCache[c.id] = c;
       card.querySelector('p').textContent = c.description || '';
       card.querySelector('.comm-meta').textContent = c.members + ' عضو' + (c.joined ? ' · أنت عضو' : '');
       const btn = document.createElement('button');
@@ -607,8 +613,11 @@ async function loadCommunities() {
   } catch (_) {}
 }
 
+const commCache = {};
+
 async function openCommunity(id, name) {
   currentCommunity = id;
+  name = name || (commCache[id] || {}).name || 'مجتمع';
   fetch('/api/communities/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, id }) }).catch(() => {});
   wsSend({ type: 'joinCommunity', id });
   $('#commName').textContent = name;
@@ -620,7 +629,8 @@ async function openCommunity(id, name) {
 $('#btnCommBack').onclick = () => {
   if (currentCommunity) wsSend({ type: 'leaveCommunity', id: currentCommunity });
   currentCommunity = null;
-  show('home');
+  if (history.state && history.state.v === 'community') history.back();
+  else show('home');
 };
 
 $('#commForm').addEventListener('submit', e => {

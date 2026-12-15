@@ -9,6 +9,38 @@ const { WebSocketServer } = require('ws');
 const app = express();
 app.set('trust proxy', true);
 app.use(express.json());
+
+/* ---------- أمان أساسي ---------- */
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+  res.setHeader('Content-Security-Policy',
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+    "script-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'self'; base-uri 'self'");
+  next();
+});
+
+/* ---------- حد بسيط لعدد الطلبات ---------- */
+const rlHits = new Map();
+app.use('/api', (req, res, next) => {
+  const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || 'x';
+  const now = Date.now();
+  const win = 60 * 1000;
+  const max = req.path.startsWith('/admin') ? 60 : 240;
+  const rec = rlHits.get(ip);
+  if (!rec || now - rec.t > win) { rlHits.set(ip, { t: now, n: 1 }); return next(); }
+  rec.n += 1;
+  if (rec.n > max) return res.status(429).json({ ok: false, error: 'too_many_requests' });
+  next();
+});
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of rlHits) if (now - v.t > 120000) rlHits.delete(k);
+}, 60000).unref?.();
+
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 }));
 
 const PORT = process.env.PORT || 3000;

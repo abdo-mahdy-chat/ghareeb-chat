@@ -290,3 +290,19 @@ body:fullscreen #app{max-width:none}
 .sheet .sheet-back{position:absolute;top:8px;inset-inline-end:10px;width:34px;height:34px;font-size:18px}
 .sheet h3{padding-inline-end:44px}
 #screen-queue .back-arrow.top{top:18px;inset-inline-start:18px}
+
+
+/* ---------------- تحسينات موبايل ---------------- */
+@media (max-width:520px){
+  input,select,textarea{font-size:16px}          /* يمنع تكبير الصفحة على آيفون */
+  .btn{min-height:46px}
+  .comm-card .btn{min-height:42px}
+  #messages{max-height:calc(100dvh - 300px)}
+}
+@supports (height:100dvh){
+  .screen.active{min-height:100dvh}
+  .wrap{min-height:100dvh}
+}
+.composer{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+header,.topbar{padding-top:calc(8px + env(safe-area-inset-top))}
+button,a{-webkit-tap-highlight-color:transparent}
