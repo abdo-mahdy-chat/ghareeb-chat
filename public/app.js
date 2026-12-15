@@ -369,28 +369,21 @@ function onEvent(m) {
       break;
     }
 
-    case 'communityJoined':
+    case 'communityJoined': {
       $('#commMembers').textContent = m.members + ' عضو';
-      $('#commMessages').innerHTML = '';
-      (m.history || []).forEach(x => {
-        const el = document.createElement('div');
-        el.className = 'msg ' + (x.sid === state.id ? 'me' : 'them');
-        el.innerHTML = '<div class="msg-meta"></div><div class="msg-body"></div>';
-        el.querySelector('.msg-meta').textContent = x.name + ' · ' + clockOf(x.ts);
-        el.querySelector('.msg-body').textContent = x.text;
-        $('#commMessages').appendChild(el);
-      });
+      const box = $('#commMessages');
+      box.innerHTML = '';
+      clearCommReply();
+      (m.history || []).forEach(x => box.appendChild(commMsgEl(x, x.sid === state.id)));
+      box.scrollTop = box.scrollHeight;
       break;
+    }
 
     case 'communityMsg': {
       const box = $('#commMessages');
-      const el = document.createElement('div');
-      el.className = 'msg ' + (m.mine ? 'me' : 'them');
-      el.innerHTML = '<div class="msg-meta"></div><div class="msg-body"></div>';
-      el.querySelector('.msg-meta').textContent = (m.mine ? 'أنا' : m.name) + ' · ' + clockOf(m.ts);
-      el.querySelector('.msg-body').textContent = m.text;
-      box.appendChild(el);
+      box.appendChild(commMsgEl(m, m.mine));
       box.scrollTop = box.scrollHeight;
+      if (m.mine) clearCommReply();
       break;
     }
 
@@ -638,6 +631,55 @@ function renderRooms(list) {
   if (empty) empty.style.display = busy.length ? 'none' : (all.length ? 'block' : 'none');
 }
 
+
+/* ---------------- رسايل الغرف: عرض + رد ---------------- */
+let commReply = null;
+
+function commMsgEl(x, mine) {
+  const el = document.createElement('div');
+  el.className = 'msg ' + (mine ? 'me' : 'them');
+  el.dataset.mid = String(x.id);
+  el.innerHTML = '<div class="msg-meta"></div>' + (x.replyName ? '<div class="msg-reply"></div>' : '') + '<div class="msg-body"></div>';
+  el.querySelector('.msg-meta').textContent = (mine ? 'أنا' : x.name) + ' · ' + clockOf(x.ts);
+  if (x.replyName) {
+    const q = el.querySelector('.msg-reply');
+    q.textContent = '↩ ' + x.replyName + ': ' + String(x.replyText || '').slice(0, 60);
+  }
+  el.querySelector('.msg-body').textContent = x.text;
+  el.onclick = () => setCommReply(x);
+  return el;
+}
+
+function setCommReply(x) {
+  commReply = { id: x.id, name: x.name, text: String(x.text || '').slice(0, 60) };
+  let bar = $('#commReplyBar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'commReplyBar';
+    bar.className = 'reply-bar';
+    const form = $('#commForm');
+    form.parentNode.insertBefore(bar, form);
+  }
+  bar.style.display = 'flex';
+  bar.innerHTML = '';
+  const span = document.createElement('span');
+  span.textContent = 'بترد على ' + commReply.name + ': ' + commReply.text;
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.textContent = '×';
+  closeBtn.className = 'reply-x';
+  closeBtn.onclick = (ev) => { ev.stopPropagation(); clearCommReply(); };
+  bar.appendChild(span); bar.appendChild(closeBtn);
+  const inp = $('#commInput');
+  if (inp) inp.focus();
+}
+
+function clearCommReply() {
+  commReply = null;
+  const bar = $('#commReplyBar');
+  if (bar) { bar.style.display = 'none'; bar.innerHTML = ''; }
+}
+
 async function loadCommunities() {
   try {
     const r = await fetch('/api/communities?token=' + encodeURIComponent(token));
@@ -674,7 +716,7 @@ $('#commForm').addEventListener('submit', e => {
   const input = $('#commInput');
   const text = input.value.trim();
   if (!text || !currentCommunity) return;
-  wsSend({ type: 'communityMsg', id: currentCommunity, text });
+  wsSend({ type: 'communityMsg', id: currentCommunity, text, replyTo: commReply ? commReply.id : null });
   input.value = '';
 });
 

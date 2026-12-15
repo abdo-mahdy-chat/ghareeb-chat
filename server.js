@@ -1063,6 +1063,21 @@ function handle(s, m) {
       bucket.members.add(s.id);
       send(s.ws, { type: 'communityJoined', id, members: bucket.members.size, history: bucket.msgs.slice(-50) });
       broadcastRooms();
+      // لو الذاكرة فاضية (بعد restart) بنحمّل آخر الرسايل المحفوظة من قاعدة البيانات
+      if (!bucket.msgs.length) {
+        db.communityMessages(id, 50).then(rows => {
+          if (!rows || !rows.length) return;
+          bucket.msgs = rows.map(r => ({
+            id: r.id,
+            sid: r.sid,
+            name: r.username || 'غريب',
+            text: r.body,
+            ts: new Date(r.created_at).getTime(),
+            ...(r.reply_name ? { replyName: r.reply_name, replyText: r.reply_text || '' } : {})
+          }));
+          if (s.ws) send(s.ws, { type: 'communityJoined', id, members: bucket.members.size, history: bucket.msgs.slice(-50) });
+        }).catch(() => {});
+      }
       db.joinCommunity(id, s.id);
       break;
     }
@@ -1082,10 +1097,15 @@ function handle(s, m) {
       const bucket = communityBucket(id);
       const prof = s.profile || {};
       const name = prof.username && (prof.privacy || 'public') !== 'anonymous' ? prof.username : `غريب من ${countryName(s.country)}`;
-      const entry = { id: crypto.randomBytes(4).toString('hex'), sid: s.id, name, text, ts: now };
+      let reply = null;
+      if (m.replyTo) {
+        const orig = bucket.msgs.find(x => String(x.id) === String(m.replyTo));
+        if (orig) reply = { replyName: orig.name, replyText: String(orig.text || '').slice(0, 80) };
+      }
+      const entry = { id: crypto.randomBytes(4).toString('hex'), sid: s.id, name, text, ts: now, ...(reply || {}) };
       bucket.msgs.push(entry);
       if (bucket.msgs.length > 200) bucket.msgs.shift();
-      db.addCommunityMessage(id, s.id, name, text);
+      db.addCommunityMessage(id, s.id, name, text, reply ? m.replyTo : null, reply ? reply.replyName : null, reply ? reply.replyText : null);
       for (const memberId of bucket.members) {
         const u = sessions.get(memberId);
         if (u && u.ws && u.community === id) send(u.ws, { type: 'communityMsg', ...entry, mine: u.id === s.id });

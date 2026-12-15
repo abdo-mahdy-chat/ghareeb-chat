@@ -306,3 +306,17 @@ body:fullscreen #app{max-width:none}
 .composer{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
 header,.topbar{padding-top:calc(8px + env(safe-area-inset-top))}
 button,a{-webkit-tap-highlight-color:transparent}
+
+
+/* ---------------- رد على رسالة في الغرفة ---------------- */
+.msg-reply{
+  font-size:12px;line-height:1.5;color:#A1A1AA;border-inline-start:2px solid #B8323C;
+  padding:2px 8px;margin-bottom:4px;opacity:.95;
+}
+.reply-bar{
+  display:none;align-items:center;gap:8px;justify-content:space-between;
+  padding:8px 12px;background:#1B1C1F;border-top:1px solid #333438;font-size:13px;color:#A1A1AA;
+}
+.reply-bar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reply-x{background:none;border:0;color:#A1A1AA;font-size:20px;line-height:1;cursor:pointer;padding:0 6px}
+#commMessages .msg{cursor:pointer}

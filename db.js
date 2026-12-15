@@ -99,6 +99,9 @@ async function migrate() {
   `;
   try {
     await pool.query(ddl);
+    await pool.query(`alter table community_messages add column if not exists reply_to text;
+      alter table community_messages add column if not exists reply_name text;
+      alter table community_messages add column if not exists reply_text text;`).catch(() => {});
     await pool.query(`insert into communities(id, name, description, icon) values
       ('football','كرة القدم','ماتشات، تحليلات، وأخبار الكورة','⚽'),
       ('tech','التكنولوجيا','موبايلات، برمجة، وذكاء اصطناعي','💻'),
@@ -164,12 +167,15 @@ async function joinCommunity(id, sid) {
 async function leaveCommunity(id, sid) {
   await q('delete from community_members where community=$1 and sid=$2', [id, sid]);
 }
-async function addCommunityMessage(id, sid, username, body) {
-  const r = await q('insert into community_messages(community, sid, username, body) values ($1,$2,$3,$4) returning id, created_at', [id, sid, username, body]);
+async function addCommunityMessage(id, sid, username, body, replyTo, replyName, replyText) {
+  const r = await q(`insert into community_messages(community, sid, username, body, reply_to, reply_name, reply_text)
+                     values ($1,$2,$3,$4,$5,$6,$7) returning id, created_at`,
+    [id, sid, username, body, replyTo || null, replyName || null, replyText || null]);
   return r ? r.rows[0] : null;
 }
 async function communityMessages(id, limit) {
-  const r = await q('select sid, username, body, created_at from community_messages where community=$1 order by id desc limit $2', [id, limit || 50]);
+  const r = await q(`select id, sid, username, body, reply_to, reply_name, reply_text, created_at
+                     from community_messages where community=$1 order by id desc limit $2`, [id, limit || 50]);
   return r ? r.rows.reverse() : null;
 }
 
