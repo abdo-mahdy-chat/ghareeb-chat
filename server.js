@@ -521,8 +521,13 @@ function adminToken(req) {
   return m && adminTokens.has(m[1]) ? m[1] : null;
 }
 
+function adminPasswordOk(req) {
+  const pw = String((req.query && req.query.password) || req.headers['x-admin-password'] || (req.body && req.body.password) || '');
+  return Boolean(ADMIN_PASSWORD) && pw === ADMIN_PASSWORD;
+}
+
 function requireAdmin(req, res, next) {
-  if (!adminToken(req)) return res.status(401).json({ error: 'unauthorized' });
+  if (!adminToken(req) && !adminPasswordOk(req)) return res.status(401).json({ ok: false, error: 'unauthorized' });
   next();
 }
 
@@ -561,9 +566,7 @@ app.post('/api/admin/logout', requireAdmin, (req, res) => {
 
 /* زوار جدد: endpoint خفيف للمراقبة من برّه (كوكي الأدمن أو باسورد) */
 app.get('/api/admin/visitors', (req, res) => {
-  const pw = String(req.query.password || req.headers['x-admin-password'] || '');
-  const authed = Boolean(adminToken(req)) || (ADMIN_PASSWORD && pw && pw === ADMIN_PASSWORD);
-  if (!authed) return res.status(401).json({ ok: false, error: 'unauthorized' });
+  if (!adminToken(req) && !adminPasswordOk(req)) return res.status(401).json({ ok: false, error: 'unauthorized' });
   const since = Number(req.query.since) || 0;
   const fresh = recentVisitors.filter(v => v.at > since);
   res.set('cache-control', 'no-store');
