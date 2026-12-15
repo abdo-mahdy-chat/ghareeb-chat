@@ -668,10 +668,26 @@ app.post('/api/admin/push/setup', requireAdmin, async (req, res) => {
   res.json({ ok: true, enabled: Boolean(wp) });
 });
 
+app.get('/api/admin/push/status', requireAdmin, async (req, res) => {
+  const wp = await ensurePush();
+  let subs = [];
+  try { subs = await db.listPushSubs(); } catch (_) {}
+  res.set('cache-control', 'no-store');
+  res.json({ ok: true, enabled: Boolean(wp), count: subs.length });
+});
+
 app.post('/api/admin/push/subscribe', requireAdmin, async (req, res) => {
   const sub = req.body && req.body.subscription;
-  if (!sub || !sub.endpoint || !sub.keys) return res.status(400).json({ ok: false, error: 'bad_subscription' });
-  await db.savePushSub(sub);
+  if (!sub || !sub.endpoint || !sub.keys) {
+    console.log('[push] subscribe rejected: bad payload');
+    return res.status(400).json({ ok: false, error: 'bad_subscription' });
+  }
+  const r = await db.savePushSub(sub);
+  if (!r) {
+    console.log('[push] subscribe failed: db not available');
+    return res.status(503).json({ ok: false, error: 'db_unavailable' });
+  }
+  console.log('[push] subscribe saved:', String(sub.endpoint).slice(0, 40));
   res.json({ ok: true });
 });
 

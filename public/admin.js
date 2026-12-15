@@ -119,6 +119,11 @@ async function initPush() {
       const sub = reg ? await reg.pushManager.getSubscription() : null;
       btn.textContent = sub ? 'التنبيهات مفعّلة ✓' : 'فعّل التنبيهات';
     } catch (_) { btn.textContent = 'فعّل التنبيهات'; }
+    try {
+      const { data } = await api('/api/admin/push/status');
+      const c = document.getElementById('pushCount');
+      if (c && data && data.ok) c.textContent = 'اشتراكات محفوظة: ' + data.count + (data.enabled ? '' : ' (المفاتيح مش متظبطة)');
+    } catch (_) {}
   };
   await paint();
   btn.onclick = async () => {
@@ -143,7 +148,8 @@ async function initPush() {
         toast('فشل تفعيل التنبيهات');
       }
     } catch (e) {
-      toast('فشل: ' + (e && e.message ? e.message : 'خطأ'));
+      toast('فشل التفعيل: ' + (e && e.message ? e.message : 'خطأ'));
+      if (!window.isSecureContext) toast('لازم تفتح الموقع بـ https من كروم');
     }
   };
 }
