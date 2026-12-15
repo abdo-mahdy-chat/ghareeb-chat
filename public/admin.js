@@ -41,12 +41,18 @@ function showDash(on) {
   $('#loginBox').classList.toggle('hidden', on);
 }
 
+function startTimer() {
+  if (timer) clearInterval(timer);
+  timer = setInterval(refresh, 5000);
+}
+
 async function login(password) {
   const { ok, data, status } = await api('/api/admin/login', { password });
   if (ok) {
     $('#loginErr').textContent = '';
     showDash(true);
     refresh();
+    startTimer();
     return;
   }
   const msgs = {
@@ -158,6 +164,6 @@ $('#btnLogout').onclick = async () => {
   showDash(ok);
   if (ok) {
     refresh();
-    timer = setInterval(refresh, 5000);
+    startTimer();
   }
 })();

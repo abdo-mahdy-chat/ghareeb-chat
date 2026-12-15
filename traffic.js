@@ -1,0 +1,20 @@
+const WebSocket = require('ws');
+const BASE='https://ghareeb-chat.onrender.com';
+const WSB='wss://ghareeb-chat.onrender.com/ws';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const mk=async()=>{const r=await fetch(BASE+'/api/session',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});const s=await r.json();
+  const ws=new WebSocket(WSB+'?token='+s.token); ws.on('message',()=>{}); await new Promise(r2=>ws.on('open',r2)); return ws;};
+(async()=>{
+  const a=await mk(), b=await mk(), c=await mk(), d=await mk();
+  a.send(JSON.stringify({type:'join',filter:'any'})); await sleep(200);
+  b.send(JSON.stringify({type:'join',filter:'any'})); await sleep(800);
+  a.send(JSON.stringify({type:'msg',text:'أهلاً، إزاي حالك؟'})); await sleep(400);
+  b.send(JSON.stringify({type:'msg',text:'تمام، وانت؟'})); await sleep(400);
+  c.send(JSON.stringify({type:'join',filter:'any'})); await sleep(200);
+  d.send(JSON.stringify({type:'join',filter:'any'})); await sleep(800);
+  c.send(JSON.stringify({type:'msg',text:'رسالة فيها إساءة'})); await sleep(400);
+  c.send(JSON.stringify({type:'report',reason:'إساءة أو شتائم'}));
+  console.log('traffic up');
+  await sleep(150000);
+  process.exit(0);
+})().catch(e=>{console.error('ERR',e.message);process.exit(1);});
