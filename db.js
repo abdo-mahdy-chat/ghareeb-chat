@@ -129,6 +129,12 @@ async function migrate() {
   `;
   try {
     await pool.query(ddl);
+    await pool.query(`create table if not exists session_tokens(
+      token text primary key,
+      sid text not null,
+      country text,
+      created_at timestamptz default now()
+    );`).catch(() => {});
     await pool.query(`alter table community_messages add column if not exists reply_to text;
       alter table community_messages add column if not exists reply_name text;
       alter table community_messages add column if not exists reply_text text;
@@ -178,6 +184,18 @@ async function listBlocks(sid) {
 
 async function addReport(by, target, reason) {
   return q('insert into reports(by_sid, target_sid, reason) values ($1,$2,$3)', [by, target, String(reason || '').slice(0, 120)]);
+}
+
+async function saveSessionToken(token, sid, country) {
+  const r = await q(`insert into session_tokens(token, sid, country) values ($1,$2,$3)
+     on conflict (token) do update set sid = excluded.sid, country = coalesce(excluded.country, session_tokens.country)`,
+    [token, sid, country || null]);
+  return Boolean(r);
+}
+
+async function getSessionByToken(token) {
+  const r = await q('select sid, country from session_tokens where token = $1', [token]);
+  return r && r.rows[0] ? r.rows[0] : null;
 }
 
 async function saveMedia(id, mime, buf) {
@@ -341,6 +359,6 @@ async function removePushSub(endpoint) {
   return q('delete from push_subs where endpoint = $1', [endpoint]);
 }
 
-module.exports = { addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+module.exports = { saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, isReady: () => ok };

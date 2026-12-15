@@ -710,8 +710,10 @@ function renderRooms(list) {
   const empty = $('#commEmpty');
   if (!box) return;
   const all = (list || commCacheAll || []).slice();
-  const busy = all.filter(c => (c.online || 0) > 0);
-  const shown = busy.length ? busy.sort((a, b) => (b.online - a.online) || (b.members - a.members)) : all;
+  // كل الغرف بتظهر دايمًا. اللي فيها ناس تطلع فوق بعددها، والفاضية تفضل ظاهرة تحتها بترتيب ثابت.
+  const busy = all.filter(c => (c.online || 0) > 0).sort((a, b) => (b.online - a.online) || (b.members - a.members));
+  const idle = all.filter(c => !((c.online || 0) > 0));
+  const shown = busy.concat(idle);
   box.innerHTML = '';
   shown.forEach(c => {
     const card = document.createElement('div');
@@ -730,7 +732,7 @@ function renderRooms(list) {
     card.appendChild(btn);
     box.appendChild(card);
   });
-  if (empty) empty.style.display = busy.length ? 'none' : (all.length ? 'block' : 'none');
+  if (empty) empty.style.display = 'none';
 }
 
 
@@ -783,15 +785,9 @@ async function toggleRecord(onDone) {
       const blob = new Blob(recChunks, { type: 'audio/webm' });
       const reader = new FileReader();
       reader.onloadend = async () => {
-        try {
-          const r = await fetch('/api/upload', {
-            method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ token, dataUrl: reader.result })
-          });
-          const d = await r.json();
-          if (d && d.ok) onDone(d.id, secs);
-          else toast('مش قادر أرفع الرسالة الصوتية');
-        } catch (_) { toast('فشل رفع الرسالة الصوتية'); }
+        const up = await uploadWithRetry(reader.result);
+        if (up.ok) onDone(up.id, secs);
+        else toast(up.err === 'too_big' ? 'الرسالة الصوتية طويلة — سجّل مقطع أقصر' : (up.err === 'network' ? 'الشبكة ضعيفة — جرب تبعت الصوت تاني' : 'فشل رفع الرسالة الصوتية (' + up.err + ')'));
       };
       reader.readAsDataURL(blob);
       recorder = null;
@@ -815,6 +811,27 @@ function audioEl(id) {
 }
 
 /* ---------------- صور في الشات والغرف ---------------- */
+async function uploadWithRetry(dataUrl, tries = 2) {
+  let lastErr = '';
+  for (let t = 0; t < tries; t++) {
+    try {
+      const r = await fetch('/api/upload', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token, dataUrl })
+      });
+      let d = null;
+      try { d = await r.json(); } catch (_) {}
+      if (r.ok && d && d.ok) return { ok: true, id: d.id };
+      lastErr = (d && d.error) || String(r.status);
+      if (d && d.error === 'too_big') return { ok: false, err: 'too_big' };   // مش هينفع نعيد نفس الحجم
+      if (r.status === 401) return { ok: false, err: 'no_session' };
+    } catch (_) { lastErr = 'network'; }
+    if (t < tries - 1) await new Promise(r => setTimeout(r, 900));
+  }
+  return { ok: false, err: lastErr || 'network' };
+}
+
+/* بيرفع الصورة، ولو كبيرة بيصغّرها تلقائيًا لحد ما تعدي */
 async function pickAndUploadImage() {
   return new Promise((resolve) => {
     const inp = document.createElement('input');
@@ -823,27 +840,40 @@ async function pickAndUploadImage() {
     inp.onchange = async () => {
       const file = inp.files && inp.files[0];
       if (!file) return resolve(null);
-      try {
-        const dataUrl = await compressImage(file);
-        const r = await fetch('/api/upload', {
-          method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ token, dataUrl })
-        });
-        let d = null;
-        try { d = await r.json(); } catch (_) {}
-        if (r.ok && d && d.ok) return resolve(d.id);
-        toast(r.status === 413 || (d && d.error === 'too_big') ? 'الصورة كبيرة — جرب صورة أصغر' : 'مش قادر أرفع الصورة');
-        resolve(null);
-      } catch (_) { toast('فشل رفع الصورة'); resolve(null); }
+      const steps = [[1280, 0.72], [1080, 0.6], [900, 0.5], [720, 0.42]];
+      let lastErr = '';
+      for (const [side, quality] of steps) {
+        let dataUrl = null;
+        try { dataUrl = await compressImage(file, side, quality); }
+        catch (_) { toast('مش قادر أقرا الصورة'); return resolve(null); }
+        const res = await uploadWithRetry(dataUrl);
+        if (res.ok) return resolve(res.id);
+        lastErr = res.err;
+        if (res.err === 'no_session') { toast('الجلسة انتهت — اعمل تحديث للصفحة'); return resolve(null); }
+        if (res.err !== 'too_big' && res.err !== 'network') break;
+      }
+      toast(lastErr === 'network' ? 'الشبكة ضعيفة — جرب ترفع الصورة تاني' : (lastErr === 'too_big' ? 'الصورة كبيرة — جرب صورة أصغر' : 'فشل رفع الصورة (' + lastErr + ')'));
+      resolve(null);
     };
     inp.click();
   });
 }
 
-function compressImage(file, maxSide = 1280, quality = 0.72) {
+function readAsDataUrl(file) {
   return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || ''));
+    fr.onerror = () => reject(new Error('bad file'));
+    fr.readAsDataURL(file);
+  });
+}
+
+function compressImage(file, maxSide = 1280, quality = 0.72) {
+  return new Promise(async (resolve, reject) => {
+    let url = '';
+    try { url = await readAsDataUrl(file); }   // data: بدل blob: عشان CSP بيسمح بـ data:
+    catch (_) { try { url = URL.createObjectURL(file); } catch (__) { return reject(new Error('bad file')); } }
     const img = new Image();
-    const url = URL.createObjectURL(file);
     img.onload = () => {
       let { width: w, height: h } = img;
       const scale = Math.min(1, maxSide / Math.max(w, h));
@@ -851,10 +881,10 @@ function compressImage(file, maxSide = 1280, quality = 0.72) {
       const cv = document.createElement('canvas');
       cv.width = w; cv.height = h;
       cv.getContext('2d').drawImage(img, 0, 0, w, h);
-      URL.revokeObjectURL(url);
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
       resolve(cv.toDataURL('image/jpeg', quality));
     };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad image')); };
+    img.onerror = () => { if (url.startsWith('blob:')) URL.revokeObjectURL(url); reject(new Error('bad image')); };
     img.src = url;
   });
 }
@@ -932,6 +962,7 @@ function addThreadMsg(text, cls, at, image, audio) {
   if (text) body.textContent = text;
   if (image) body.appendChild(imgEl(image));
   if (audio) body.appendChild(audioEl(audio));
+  if (!text && !image && !audio) { body.textContent = 'رسالة مش متاحة'; body.style.opacity = '.6'; }
   box.appendChild(el);
   box.scrollTop = box.scrollHeight;
 }
@@ -1216,6 +1247,7 @@ function commMsgEl(x, mine) {
   if (x.text) bodyEl.textContent = x.text;
   if (x.image) { bodyEl.appendChild(imgEl(x.image)); }
   if (x.audio) { bodyEl.appendChild(audioEl(x.audio)); }
+  if (!x.text && !x.image && !x.audio) { bodyEl.textContent = 'رسالة مش متاحة'; bodyEl.style.opacity = '.6'; }
   el.onclick = () => setCommReply(x);
   return el;
 }

@@ -10,6 +10,40 @@ const app = express();
 app.set('trust proxy', true);
 app.use(express.json({ limit: '10mb' }));   // الصور والرسايل الصوتية بتيجي base64 في JSON
 
+/* الجلسات في الذاكرة، وأي restart على Render بيضيعها.
+   هنا: لو التوكن مش موجود في الذاكرة نرجّعه من الداتابيز (نفس الـsid)،
+   ولو مالوش أثر نعمل جلسة جديدة ونرجّع التوكن الجديد في هيدر x-ghareeb-token
+   عشان الكلاينت يحدّثه ويعيد المحاولة بدل ما يقول «فشل الرفع». */
+app.use(async (req, res, next) => {
+  try {
+    if (req.path === '/api/session') return next();
+    const t = (req.body && req.body.token) || (req.query && req.query.token);
+    if (!t || tokens.has(t)) return next();
+    const ua = String(req.headers['user-agent'] || '');
+    if (isBotUa(ua)) return next();
+    let row = null;
+    try { row = await db.getSessionByToken(t); } catch (_) {}
+    if (row && row.sid) {
+      const s = createSession(row.country || 'EG');
+      sessions.delete(s.id);
+      s.id = row.sid;
+      s.token = t;
+      sessions.set(s.id, s);
+      tokens.set(t, s.id);
+      req.healed = true;
+      return next();
+    }
+    const s = createSession(countryFromReq(req));
+    // نخلي توكن العميل القديم صالح لنفس الجلسة (ونحفظه) عشان ميتكررش إنشاء جلسات
+    tokens.set(t, s.id);
+    if (!s.aliases) s.aliases = [];
+    s.aliases.push(t);
+    db.saveSessionToken(t, s.id, s.country);
+    req.healed = true;
+    return next();
+  } catch (e) { next(); }
+});
+
 /* الـmanifest لازم يترجع بنوع application/manifest+json عشان كروم يعتبره صالح */
 app.get('/manifest.json', (req, res) => {
   res.type('application/manifest+json');
@@ -25,7 +59,7 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), microphone=(self)');
   res.setHeader('Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+    "default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; " +
     "script-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'self'; base-uri 'self'");
   next();
 });
@@ -48,6 +82,25 @@ setInterval(() => {
   for (const [k, v] of rlHits) if (now - v.t > 120000) rlHits.delete(k);
 }, 60000).unref?.();
 
+/* نسخة الأصول: بندخل hash في اسم app.js/style.css عشان أي تحديث يوصل فورًا ومفيش كاش قديم */
+const fs = require('fs');
+const ASSET_V = (() => {
+  try {
+    const h = crypto.createHash('md5');
+    for (const f of ['app.js', 'style.css']) {
+      try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (_) {}
+    }
+    return h.digest('hex').slice(0, 8);
+  } catch (_) { return 'v1'; }
+})();
+app.get(['/', '/index.html'], (req, res, next) => {
+  try {
+    let html = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+    html = html.replace('/app.js"', '/app.js?v=' + ASSET_V + '"').replace('/style.css"', '/style.css?v=' + ASSET_V + '"');
+    res.set('cache-control', 'no-store, must-revalidate');
+    res.type('html').send(html);
+  } catch (e) { next(); }
+});
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 }));
 
 const PORT = process.env.PORT || 3000;
@@ -228,6 +281,7 @@ function createSession(country, inviteCode) {
   };
   sessions.set(id, s);
   tokens.set(s.token, id);
+  db.saveSessionToken(s.token, s.id, s.country);
 
 
   if (inviteCode) {
@@ -527,8 +581,14 @@ app.get('/api/session', (req, res) => {
 });
 
 function sidFromToken(req) {
-  const t = (req.body && req.body.token) || req.query.token;
-  return t && tokens.has(t) ? tokens.get(t) : null;
+  const cands = [
+    (req.body && req.body.token),
+    (req.query && req.query.token),
+    req.headers['x-ghareeb-token'],
+    req.headers['x-ghareeb-session']
+  ];
+  for (const c of cands) { if (c && tokens.has(c)) return tokens.get(c); }
+  return null;
 }
 
 /* ---------------- غرف صوتية (WebRTC signaling) ---------------- */
@@ -656,7 +716,7 @@ app.post('/api/upload', async (req, res) => {
   if (!m) return res.status(400).json({ ok: false, error: 'bad_media' });
   const mime = m[1];
   const buf = Buffer.from(m[6], 'base64');
-  const limit = mime.startsWith('audio/') ? 3 * 1024 * 1024 : 1.5 * 1024 * 1024;
+  const limit = mime.startsWith('audio/') ? 3 * 1024 * 1024 : 3 * 1024 * 1024;
   if (buf.length > limit) return res.status(413).json({ ok: false, error: 'too_big' });
   const id = crypto.randomBytes(9).toString('hex');
   const okSave = await db.saveMedia(id, mime, buf);
@@ -1561,8 +1621,18 @@ setInterval(() => {
   for (const [code, pr] of privateRooms) if (pr.createdAt < cutoff) privateRooms.delete(code);
   for (const [id, s] of sessions) if (!s.ws && Date.now() - s.createdAt > 48 * 3600 * 1000) {
     sessions.delete(id); tokens.delete(s.token);
+    (s.aliases || []).forEach(a => tokens.delete(a));
   }
 }, 60 * 1000).unref();
+
+/* أخطاء HTTP بترجع JSON دايمًا (بدل صفحة HTML) عشان العميل يعرف السبب */
+app.use((err, req, res, next) => {
+  if (err && (err.type === 'entity.too.large' || err.status === 413)) return res.status(413).json({ ok: false, error: 'too_big' });
+  if (err && err.type === 'entity.parse.failed') return res.status(400).json({ ok: false, error: 'bad_json' });
+  console.log('[http error]', req.method, req.path, err && err.message);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ ok: false, error: 'server' });
+});
 
 db.init();
 
