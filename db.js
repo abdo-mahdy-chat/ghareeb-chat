@@ -81,6 +81,10 @@ async function migrate() {
       body text,
       created_at timestamptz not null default now()
     );
+    create table if not exists settings(
+      key text primary key,
+      value text not null
+    );
     create table if not exists push_subs(
       endpoint text primary key,
       p256dh text not null,
@@ -186,6 +190,16 @@ async function saveProfile(sid, p) {
   return r && r.rows[0] ? r.rows[0] : null;
 }
 
+async function getSetting(key) {
+  const r = await q('select value from settings where key = $1', [key]);
+  return r && r.rows[0] ? r.rows[0].value : null;
+}
+
+async function setSetting(key, value) {
+  return q(`insert into settings(key, value) values ($1,$2)
+           on conflict (key) do update set value = excluded.value`, [key, String(value)]);
+}
+
 async function savePushSub(sub) {
   if (!sub || !sub.endpoint || !sub.keys) return null;
   return q(`insert into push_subs(endpoint, p256dh, auth) values ($1,$2,$3)
@@ -202,6 +216,6 @@ async function removePushSub(endpoint) {
   return q('delete from push_subs where endpoint = $1', [endpoint]);
 }
 
-module.exports = { savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+module.exports = { getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, isReady: () => ok };

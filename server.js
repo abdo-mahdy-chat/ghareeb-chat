@@ -65,18 +65,33 @@ const VAPID_PUBLIC = process.env.VAPID_PUBLIC_KEY || '';
 const VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY || '';
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:admin@ghareeb-chat.onrender.com';
 let webpush = null;
-if (VAPID_PUBLIC && VAPID_PRIVATE) {
+let vapidTried = false;
+let vapidPub = VAPID_PUBLIC;
+
+async function ensurePush() {
+  if (webpush) return webpush;
+  if (vapidTried && !webpush) return null;
+  vapidTried = true;
+  let pub = VAPID_PUBLIC, priv = VAPID_PRIVATE;
+  if (!pub || !priv) {
+    try {
+      pub = await db.getSetting('vapid_public');
+      priv = await db.getSetting('vapid_private');
+    } catch (_) {}
+  }
+  if (!pub || !priv) { console.log('[push] disabled (no VAPID keys)'); return null; }
   try {
     webpush = require('web-push');
-    webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC, VAPID_PRIVATE);
+    webpush.setVapidDetails(VAPID_SUBJECT, pub, priv);
+    vapidPub = pub;
     console.log('[push] enabled');
   } catch (e) { console.log('[push] init failed:', e.message); webpush = null; }
-} else {
-  console.log('[push] disabled (no VAPID keys)');
+  return webpush;
 }
+ensurePush();
 
 async function pushToAdmins(payload) {
-  if (!webpush) return { sent: 0, total: 0 };
+  if (!(await ensurePush())) return { sent: 0, total: 0 };
   let subs = [];
   try { subs = await db.listPushSubs(); } catch (_) { return { sent: 0, total: 0 }; }
   let sent = 0;
@@ -620,9 +635,22 @@ app.get('/api/admin/visitors', (req, res) => {
 });
 
 /* ---------------- إشعارات الإدارة ---------------- */
-app.get('/api/admin/push/key', requireAdmin, (req, res) => {
+app.get('/api/admin/push/key', requireAdmin, async (req, res) => {
+  const wp = await ensurePush();
   res.set('cache-control', 'no-store');
-  res.json({ ok: true, enabled: Boolean(webpush), key: VAPID_PUBLIC || null });
+  res.json({ ok: true, enabled: Boolean(wp), key: wp ? vapidPub : null });
+});
+
+/* تخزين مفاتيح VAPID مرة واحدة في قاعدة البيانات (من غير ما تتحط في الكود) */
+app.post('/api/admin/push/setup', requireAdmin, async (req, res) => {
+  const pub = req.body && req.body.publicKey;
+  const priv = req.body && req.body.privateKey;
+  if (!pub || !priv) return res.status(400).json({ ok: false, error: 'missing_keys' });
+  await db.setSetting('vapid_public', pub);
+  await db.setSetting('vapid_private', priv);
+  webpush = null; vapidTried = false;
+  const wp = await ensurePush();
+  res.json({ ok: true, enabled: Boolean(wp) });
 });
 
 app.post('/api/admin/push/subscribe', requireAdmin, async (req, res) => {
