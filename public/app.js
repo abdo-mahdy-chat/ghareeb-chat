@@ -478,6 +478,38 @@ $('#btnPassport').onclick = () => {
     <p>العدّ ده بيتحفظ على جهازك بس، وبيزيد لما تتوصل بحد من بلد جديد.</p>`);
 };
 
+$('#btnProfile').onclick = async () => {
+  openModal('#modal-profile');
+  try {
+    const r = await fetch('/api/profile?token=' + encodeURIComponent(token));
+    const d = await r.json();
+    const p = d.profile || {};
+    $('#pfUsername').value = p.username || '';
+    $('#pfAvatar').value = p.avatar || '';
+    $('#pfBio').value = p.bio || '';
+    $('#pfInterests').value = p.interests || '';
+    $('#pfPrivacy').value = p.privacy || 'public';
+  } catch (_) {}
+};
+
+$('#pfSave').onclick = async () => {
+  const body = {
+    token,
+    username: $('#pfUsername').value.trim(),
+    avatar: $('#pfAvatar').value.trim(),
+    bio: $('#pfBio').value.trim(),
+    interests: $('#pfInterests').value.trim(),
+    privacy: $('#pfPrivacy').value
+  };
+  try {
+    const r = await fetch('/api/profile', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const d = await r.json();
+    if (!r.ok) { toast(d.text || 'مش عارف أحفظ الملف'); return; }
+    closeModals();
+    toast('الملف اتحفظ');
+  } catch (_) { toast('مش عارف أحفظ الملف دلوقتي'); }
+};
+
 $('#btnPrivate').onclick = () => { clearInterval(requeueTimer); requeueTimer = null; wsSend({ type: 'createPrivate' }); };
 $('#linkPrivate').onclick = () => wsSend({ type: 'createPrivate' });
 $('#linkPassport').onclick = () => $('#btnPassport').click();

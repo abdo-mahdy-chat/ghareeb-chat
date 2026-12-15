@@ -252,3 +252,8 @@ body:fullscreen #app{max-width:none}
   border-radius:999px;padding:8px 14px;font-family:inherit;font-size:13px;cursor:pointer;
 }
 .new-msg.on{display:block}
+
+.pfield{margin-bottom:10px}
+.pfield label{display:block;font-size:13px;color:var(--dim);margin-bottom:4px}
+.pfield input,.pfield select{width:100%;padding:12px;border-radius:12px;background:var(--card2);border:1px solid var(--line);color:var(--txt);font-family:inherit;font-size:16px;outline:none}
+.pfield input:focus,.pfield select:focus{border-color:var(--acc)}

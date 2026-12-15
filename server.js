@@ -158,6 +158,12 @@ function pushState(s) {
   if (s && s.ws) send(s.ws, { type: 'state', state: stateOf(s) });
 }
 
+function displayName(s) {
+  const p = s && s.profile;
+  if (p && p.username && (p.privacy || 'public') !== 'anonymous') return p.username;
+  return `غريب من ${countryName(s ? s.country : 'EG')}`;
+}
+
 function onlineCount() {
   let n = 0;
   for (const s of sessions.values()) if (s.ws && !s.internal) n += 1;
@@ -278,7 +284,7 @@ function openRoom(a, b, kind) {
       roomId: room.id,
       selfId: self.id,
       partner: {
-        name: `غريب من ${countryName(other.country)}`,
+        name: displayName(other),
         country: other.country,
         countryName: countryName(other.country),
         flag: flagOf(other.country),
@@ -339,6 +345,39 @@ app.get('/api/session', (req, res) => {
   const s = req.query.token ? sessions.get(tokens.get(req.query.token)) : null;
   if (!s) return res.status(404).json({ error: 'unknown_session' });
   res.json({ token: s.token, state: stateOf(s) });
+});
+
+function sidFromToken(req) {
+  const t = (req.body && req.body.token) || req.query.token;
+  return t && tokens.has(t) ? tokens.get(t) : null;
+}
+
+app.get('/api/profile', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ error: 'no_session' });
+  const s = sessions.get(sid);
+  const fromDb = await db.getProfile(sid);
+  res.set('cache-control', 'no-store');
+  res.json({ ok: true, profile: fromDb || (s && s.profile) || null });
+});
+
+app.post('/api/profile', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ error: 'no_session' });
+  const s = sessions.get(sid);
+  const clean = v => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, '').trim();
+  const username = clean(req.body && req.body.username).slice(0, 24);
+  const bio = clean(req.body && req.body.bio).slice(0, 160);
+  const interests = clean(req.body && req.body.interests).slice(0, 120);
+  const avatar = clean(req.body && req.body.avatar).slice(0, 8);
+  const privacy = (req.body && req.body.privacy) === 'anonymous' ? 'anonymous' : 'public';
+  if (username && !/^[\p{L}\p{N} _.-]{2,24}$/u.test(username)) {
+    return res.status(400).json({ error: 'bad_username', text: 'الاسم لازم حروف أو أرقام من غير رموز غريبة' });
+  }
+  const profile = { username, bio, interests, avatar, privacy };
+  if (s) s.profile = profile;
+  const saved = await db.saveProfile(sid, profile);
+  res.json({ ok: true, profile: saved || profile, persistent: Boolean(saved) });
 });
 
 app.get('/api/stats', async (req, res) => {

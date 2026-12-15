@@ -73,6 +73,9 @@
           <button class="btn ghost" id="btnPrivate"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15l6-6"/><path d="M11 6l1-1a4 4 0 0 1 6 6l-1 1"/><path d="M13 18l-1 1a4 4 0 0 1-6-6l1-1"/></svg> غرفة خاصة بلينك</button>
           <button class="btn ghost" id="btnInvite"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11h16v9H4z"/><path d="M2 7h20v4H2zM12 7v13"/><path d="M12 7S9.5 3 7.5 4.5 9 7 12 7s4.5 1 2.5-2.5S12 7 12 7z"/></svg> لينك العزم</button>
         </div>
+        <div class="row">
+          <button class="btn ghost" id="btnProfile"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg> ملفي الشخصي</button>
+        </div>
       </div>
 
       <section class="how">
@@ -166,6 +169,27 @@
       <div id="infoBody" class="info-body"></div>
       <div class="row" id="infoActions"></div>
       <button class="btn ghost" data-close>تمام</button>
+    </div>
+  </div>
+
+  <div class="modal" id="modal-profile">
+    <div class="sheet">
+      <h3>ملفي الشخصي</h3>
+      <div class="pfield"><label>الاسم اللي يظهر للناس</label><input id="pfUsername" maxlength="24" placeholder="مثال: عبده"></div>
+      <div class="pfield"><label>صورة رمزية (إيموجي اختياري)</label><input id="pfAvatar" maxlength="8" placeholder="🙂"></div>
+      <div class="pfield"><label>نبذة قصيرة</label><input id="pfBio" maxlength="160" placeholder="على قد سطرين كده"></div>
+      <div class="pfield"><label>الاهتمامات</label><input id="pfInterests" maxlength="120" placeholder="كرة قدم، تقنية، ألعاب…"></div>
+      <div class="pfield"><label>الخصوصية</label>
+        <select id="pfPrivacy">
+          <option value="public">اسمي يظهر للطرف التاني</option>
+          <option value="anonymous">أفضل مجهول (غريب من بلدك)</option>
+        </select>
+      </div>
+      <p class="tiny" id="pfNote">ملفك بيتحفظ ويتفضل معاك بعد أي إعادة تشغيل.</p>
+      <div class="row">
+        <button class="btn primary" id="pfSave">حفظ</button>
+        <button class="btn ghost" data-close>إلغاء</button>
+      </div>
     </div>
   </div>
 
