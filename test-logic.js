@@ -59,16 +59,17 @@ async function client(sess) {
   check('1st free filter used', st.freeFilters === 1 && st.credits === 4, `free=${st.freeFilters} credits=${st.credits}`);
   check('passport counts the partner country', st.passport.length === 1, JSON.stringify(st.passport));
 
-  // ---------- block prevents a rematch ----------
+  // ---------- block prevents a rematch with that same person ----------
   ca.send({ type: 'block' });
   await sleep(250);
-  const before = ca.events.filter(e => e.type === 'matched').length;
+  const ccMatchesBefore = cc.events.filter(e => e.type === 'matched').length;
   ca.send({ type: 'join', filter: 'any' });
   await sleep(150);
   cc.send({ type: 'join', filter: 'any' });
   await sleep(500);
-  check('blocked user is not re-matched', ca.events.filter(e => e.type === 'matched').length === before,
-    'matches=' + ca.events.filter(e => e.type === 'matched').length);
+  check('blocked user is not re-matched with the blocker',
+    cc.events.filter(e => e.type === 'matched').length === ccMatchesBefore,
+    'blocked user matches=' + cc.events.filter(e => e.type === 'matched').length);
   ca.send({ type: 'cancel' }); cc.send({ type: 'cancel' }); await sleep(200);
 
   // ---------- 2nd free filter, then credits ----------
@@ -98,7 +99,16 @@ async function client(sess) {
   check('4th filtered match charges another credit', st.credits === 2, 'credits=' + st.credits);
   ca.send({ type: 'block' }); await sleep(250);
 
-  // ---------- no credits left -> filter refused ----------
+  // ---------- spend the remaining credits, then the filter is refused ----------
+  for (let i = 0; i < 2; i++) {
+    const g = await session(); const cg = await client(g); await sleep(120);
+    cg.send({ type: 'setGender', gender: 'f' });
+    ca.send({ type: 'join', filter: 'f' }); await sleep(150);
+    cg.send({ type: 'join', filter: 'any' }); await sleep(450);
+    ca.send({ type: 'block' }); await sleep(250);
+  }
+  st = await liveState(a);
+  check('all credits spent by filtered matches', st.credits === 0, 'credits=' + st.credits);
   ca.send({ type: 'join', filter: 'f' });
   await sleep(400);
   const refused = ca.events.find(e => e.type === 'error' && e.code === 'no_credits');

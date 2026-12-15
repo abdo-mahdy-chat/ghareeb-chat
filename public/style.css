@@ -158,8 +158,21 @@ h3{font-size:22px;margin:0 0 14px}
 
 body:fullscreen #app{max-width:none}
 
-.by{font-size:12px;font-weight:600;color:var(--dim);letter-spacing:.5px;margin-inline-start:4px;align-self:flex-end;padding-bottom:3px}
-.by b{color:var(--acc);font-weight:800}
+.site-name{font-weight:800;font-size:22px}
+.credit{
+  display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--txt);
+  border:1px solid var(--line);background:rgba(21,29,39,.7);border-radius:999px;
+  padding:5px 12px 5px 6px;transition:.15s;
+}
+.credit:active{border-color:var(--acc)}
+.credit-mark{
+  width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+  background:linear-gradient(180deg,var(--acc),var(--acc2));color:#04120c;
+  font-weight:900;font-size:11px;letter-spacing:.3px;flex:none;
+}
+.credit-txt{display:flex;flex-direction:column;line-height:1.15;text-align:start}
+.credit-txt b{font-size:12px;letter-spacing:.8px;color:var(--acc)}
+.credit-txt i{font-size:12px;font-style:normal;color:var(--dim)}
 .owner{
   display:flex;align-items:center;gap:10px;justify-content:center;
   margin-top:14px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;
@@ -170,8 +183,14 @@ body:fullscreen #app{max-width:none}
   background:linear-gradient(180deg,var(--acc),var(--acc2));color:#04120c;
   font-weight:900;font-size:13px;letter-spacing:.5px;
 }
+.owner-txt{text-align:start;line-height:1.25}
 .owner b{display:block;font-size:15px;letter-spacing:1px}
+.owner-ar{display:block;font-size:14px;color:var(--txt)}
 .owner small{display:block;color:var(--dim);font-size:12px}
+.owner-fb{
+  margin-inline-start:8px;font-size:13px;color:#04120c;font-weight:700;text-decoration:none;
+  background:var(--acc);border-radius:999px;padding:6px 12px;
+}
 
 .ico{width:20px;height:20px;vertical-align:-4px;display:inline-block}
 .pill .ico{width:18px;height:18px;color:var(--acc);vertical-align:-3px}

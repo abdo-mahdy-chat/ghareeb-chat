@@ -32,6 +32,35 @@ const FREE_FILTERS = 2;
 const INVITE_REWARD_INVITER = 2;
 const INVITE_REWARD_INVITEE = 1;
 
+const geoCache = new Map();   // ip -> country code
+
+function isPrivateIp(ip) {
+  if (!ip) return true;
+  const v = ip.replace(/^::ffff:/, '');
+  return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1$|localhost$)/.test(v);
+}
+
+function clientIp(req) {
+  const fwd = (req.headers['x-forwarded-for'] || '').toString().split(',')[0].trim();
+  return fwd || req.socket.remoteAddress || '';
+}
+
+// best-effort country lookup, cached; falls back to EG
+async function lookupCountry(ip) {
+  if (isPrivateIp(ip)) return null;
+  if (geoCache.has(ip)) return geoCache.get(ip);
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1200);
+    const r = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country_code`, { signal: ctrl.signal });
+    clearTimeout(timer);
+    const j = await r.json();
+    const code = j && j.success && typeof j.country_code === 'string' ? j.country_code.toUpperCase() : null;
+    if (code && /^[A-Z]{2}$/.test(code)) { geoCache.set(ip, code); return code; }
+  } catch (_) {}
+  return null;
+}
+
 function countryFromReq(req) {
   const raw = (req.headers['cf-ipcountry'] || req.headers['x-country'] || '').toString().toUpperCase();
   return /^[A-Z]{2}$/.test(raw) ? raw : 'EG';
@@ -198,8 +227,21 @@ function endRoom(roomId, reason, notifyId) {
 app.post('/api/session', (req, res) => {
   const token = (req.body && req.body.token) || null;
   const invite = (req.body && req.body.invite) || null;
+  const override = (req.body && req.body.country) || null;
   let s = token && tokens.has(token) ? sessions.get(tokens.get(token)) : null;
-  if (!s) s = createSession(countryFromReq(req), invite);
+  let created = false;
+  if (!s) { s = createSession(countryFromReq(req), invite); created = true; }
+  if (created) {
+    if (override && /^[A-Za-z]{2}$/.test(override)) {
+      s.country = override.toUpperCase();
+    } else if (s.country === 'EG') {
+      lookupCountry(clientIp(req)).then(code => {
+        if (!code || !sessions.has(s.id)) return;
+        s.country = code;
+        pushState(s);
+      });
+    }
+  }
   res.json({ token: s.token, state: stateOf(s) });
 });
 
