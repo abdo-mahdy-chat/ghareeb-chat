@@ -60,6 +60,38 @@ const adminTokens = new Set();  // live admin session tokens
 const loginAttempts = new Map();// ip -> {count, resetAt}
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 
+/* ---------------- إشعارات Web Push ---------------- */
+const VAPID_PUBLIC = process.env.VAPID_PUBLIC_KEY || '';
+const VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY || '';
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:admin@ghareeb-chat.onrender.com';
+let webpush = null;
+if (VAPID_PUBLIC && VAPID_PRIVATE) {
+  try {
+    webpush = require('web-push');
+    webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC, VAPID_PRIVATE);
+    console.log('[push] enabled');
+  } catch (e) { console.log('[push] init failed:', e.message); webpush = null; }
+} else {
+  console.log('[push] disabled (no VAPID keys)');
+}
+
+async function pushToAdmins(payload) {
+  if (!webpush) return { sent: 0, total: 0 };
+  let subs = [];
+  try { subs = await db.listPushSubs(); } catch (_) { return { sent: 0, total: 0 }; }
+  let sent = 0;
+  for (const s of subs) {
+    const sub = { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } };
+    try {
+      await webpush.sendNotification(sub, JSON.stringify(payload));
+      sent += 1;
+    } catch (e) {
+      if (e && (e.statusCode === 404 || e.statusCode === 410)) { try { await db.removePushSub(s.endpoint); } catch (_) {} }
+    }
+  }
+  return { sent, total: subs.length };
+}
+
 const COUNTRIES = {
   EG: 'مصر', SA: 'السعودية', AE: 'الإمارات', KW: 'الكويت', QA: 'قطر', BH: 'البحرين',
   OM: 'عمان', JO: 'الأردن', MA: 'المغرب', DZ: 'الجزائر', TN: 'تونس', LY: 'ليبيا',
@@ -389,6 +421,11 @@ app.post('/api/session', (req, res) => {
     counters.visitors += 1;
     lastVisitorAt = Date.now();
     recentVisitors.push({ at: lastVisitorAt, country: s.country || '??', short: s.id.slice(0, 6) });
+    pushToAdmins({
+      title: 'زائر جديد دخل الموقع',
+      body: `زائر جديد دخل الآن (${s.country || '??'})`,
+      url: '/admin'
+    }).catch(() => {});
     while (recentVisitors.length > 100) recentVisitors.shift();
     db.trackVisitor(s.id, s.country);
   }
@@ -580,6 +617,34 @@ app.get('/api/admin/visitors', (req, res) => {
     newVisitors: fresh.map(v => ({ at: v.at, atISO: new Date(v.at).toISOString(), country: v.country })),
     recent: recentVisitors.slice(-10).map(v => ({ at: v.at, atISO: new Date(v.at).toISOString(), country: v.country }))
   });
+});
+
+/* ---------------- إشعارات الإدارة ---------------- */
+app.get('/api/admin/push/key', requireAdmin, (req, res) => {
+  res.set('cache-control', 'no-store');
+  res.json({ ok: true, enabled: Boolean(webpush), key: VAPID_PUBLIC || null });
+});
+
+app.post('/api/admin/push/subscribe', requireAdmin, async (req, res) => {
+  const sub = req.body && req.body.subscription;
+  if (!sub || !sub.endpoint || !sub.keys) return res.status(400).json({ ok: false, error: 'bad_subscription' });
+  await db.savePushSub(sub);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/push/unsubscribe', requireAdmin, async (req, res) => {
+  const ep = req.body && req.body.endpoint;
+  if (ep) await db.removePushSub(ep);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/push/test', requireAdmin, async (req, res) => {
+  const r = await pushToAdmins({
+    title: 'غريب — تنبيه تجريبي',
+    body: 'الإشعارات شغالة. أول ما حد يدخل الموقع هتوصلك رسالة.',
+    url: '/admin'
+  });
+  res.json({ ok: true, ...r });
 });
 
 app.get('/api/admin/queue', requireAdmin, (req, res) => {
@@ -835,6 +900,9 @@ function handle(s, m) {
       if (!text) return;
       counters.messages += 1;
       if (!s.internal) db.trackMessage(s.id, room.a === s.id ? room.b : room.a, room.id, text);
+      if (!s.internal && room.msgs.length === 0) {
+        pushToAdmins({ title: 'أول رسالة في شات جديد', body: 'فيه اتنين بدأوا يتكلموا على الموقع', url: '/admin' }).catch(() => {});
+      }
       const otherId = room.a === s.id ? room.b : room.a;
       const other = sessions.get(otherId);
       const mid = crypto.randomBytes(4).toString('hex');

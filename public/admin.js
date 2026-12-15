@@ -94,6 +94,60 @@ async function checkVisitors() {
   } catch (_) {}
 }
 
+
+/* ---------------- إشعارات Web Push ---------------- */
+function urlB64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+async function initPush() {
+  const btn = document.getElementById('btnPush');
+  if (!btn) return;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    btn.textContent = 'الإشعارات مش مدعومة';
+    btn.disabled = true;
+    return;
+  }
+  const paint = async () => {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      btn.textContent = sub ? 'التنبيهات مفعّلة ✓' : 'فعّل التنبيهات';
+    } catch (_) { btn.textContent = 'فعّل التنبيهات'; }
+  };
+  await paint();
+  btn.onclick = async () => {
+    try {
+      if (Notification.permission === 'denied') { toast('الإشعارات مقفولة من إعدادات المتصفح'); return; }
+      const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+      if (perm !== 'granted') { toast('لازم توافق على الإشعارات'); return; }
+      const { data } = await api('/api/admin/push/key');
+      if (!data || !data.key) { toast('مفاتيح الإشعارات مش متظبطة على السيرفر'); return; }
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(data.key) });
+      }
+      const r = await api('/api/admin/push/subscribe', { subscription: sub.toJSON() });
+      if (r.ok) {
+        toast('التنبيهات اتفعّلت');
+        await api('/api/admin/push/test', {});
+        paint();
+      } else {
+        toast('فشل تفعيل التنبيهات');
+      }
+    } catch (e) {
+      toast('فشل: ' + (e && e.message ? e.message : 'خطأ'));
+    }
+  };
+}
+
 function initSound() {
   const btn = document.getElementById('btnSound');
   if (!btn) return;
@@ -254,3 +308,5 @@ $('#btnLogout').onclick = async () => {
 })();
 
 initSound();
+initPush();
+initPush();
