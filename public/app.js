@@ -241,7 +241,7 @@ async function boot() {
   const res = await fetch('/api/session', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token, invite })
+    body: JSON.stringify({ token, invite, page: true })
   });
   const data = await res.json();
   token = data.token;

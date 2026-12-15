@@ -452,10 +452,14 @@ app.post('/api/session', (req, res) => {
   const token = (req.body && req.body.token) || null;
   const invite = (req.body && req.body.invite) || null;
   const override = (req.body && req.body.country) || null;
-  const ua = req.headers['user-agent'] || '';
-  if (isBotUa(ua)) {
-    // بوت/كراولر: مفيش جلسة خالص ومش بيتحسب زائر
-    return res.status(403).json({ ok: false, error: 'bot' });
+  const ua = String(req.headers['user-agent'] || '');
+  const controlCenter = /ABDE[-_ ]?MAHDY[-_ ]?CONTROL[-_ ]?CENTER/i.test(ua);
+  const pageMarker = Boolean((req.body && req.body.page) || req.query.page || req.headers['x-ghareeb-page']);
+  const browserLike = Boolean(req.headers['sec-fetch-mode'] || req.headers['sec-ch-ua']);
+  // مفيش جلسة ولا عدّ زائر إلا لتحميل صفحة من متصفح حقيقي.
+  // فحوصات /api/health والمراقبة والكراولرز والبوتات كلها بتترفض من غير جلسة.
+  if (controlCenter || isBotUa(ua) || (!pageMarker && !browserLike)) {
+    return res.status(403).json({ ok: false, error: 'no_session' });
   }
   let s = token && tokens.has(token) ? sessions.get(tokens.get(token)) : null;
   let created = false;
