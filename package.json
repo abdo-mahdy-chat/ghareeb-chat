@@ -16,7 +16,7 @@
     "ws": "^8.23.2"
   },
   "engines": {
-    "node": ">22"
+    "node": ">=22"
   },
   "devDependencies": {
     "puppeteer-core": "^23.11.1"
