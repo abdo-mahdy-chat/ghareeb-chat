@@ -26,12 +26,90 @@ function toast(text, ms = 2600) {
   t._h = setTimeout(() => t.classList.remove('on'), ms);
 }
 
-function show(name) {
-  $$('.screen').forEach(s => s.classList.toggle('active', s.id === 'screen-' + name));
+/* ---------------- سهم الرجوع + زرار رجوع الموبايل ---------------- */
+let navQuiet = false;
+
+function navSnapshot() {
+  const sc = $$('.screen.active')[0];
+  const m = $$('.modal.on')[0];
+  return { v: sc ? sc.id.replace('screen-', '') : 'home', m: m ? m.id : null };
 }
 
-function openModal(id) { $(id).classList.add('on'); }
-function closeModals() { $$('.modal').forEach(m => m.classList.remove('on')); }
+function applyNav(st) {
+  navQuiet = true;
+  const view = (st && st.v) || 'home';
+  const prev = (($$('.screen.active')[0] || {}).id || '');
+  if (prev === 'screen-chat' && view !== 'chat' && roomId) {
+    try { wsSend({ type: 'skip' }); } catch (e) {}
+  }
+  if (prev === 'screen-queue' && view !== 'queue') {
+    clearInterval(requeueTimer); requeueTimer = null;
+    try { wsSend({ type: 'cancel' }); } catch (e) {}
+  }
+  $$('.screen').forEach(x => x.classList.toggle('active', x.id === 'screen-' + view));
+  $$('.modal').forEach(m => m.classList.remove('on'));
+  if (st && st.m) { const el = $(st.m); if (el) el.classList.add('on'); }
+  navQuiet = false;
+}
+
+function show(name) {
+  $$('.screen').forEach(s => s.classList.toggle('active', s.id === 'screen-' + name));
+  if (navQuiet) return;
+  if (name === 'queue') { history.replaceState({ v: 'queue', m: null }, ''); return; }
+  if (!history.state || history.state.v !== name || history.state.m) {
+    history.pushState(navSnapshot(), '');
+  }
+}
+
+function openModal(id) {
+  $(id).classList.add('on');
+  if (!navQuiet && (!history.state || history.state.m !== id)) history.pushState(navSnapshot(), '');
+}
+
+function closeModals() {
+  $$('.modal').forEach(m => m.classList.remove('on'));
+  if (!navQuiet && history.state && history.state.m) history.back();
+}
+
+function goBack() {
+  const st = navSnapshot();
+  if (st.v === 'home' && !st.m) return;   // احنا في أول صفحة
+  history.back();
+}
+
+function makeBackBtn(extra) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'back-arrow' + (extra ? ' ' + extra : '');
+  b.setAttribute('aria-label', 'رجوع');
+  b.title = 'رجوع';
+  b.textContent = '\u2190';
+  b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); goBack(); };
+  return b;
+}
+
+function initBackUI() {
+  history.replaceState(history.state || { v: 'home', m: null }, '');
+  window.addEventListener('popstate', (e) => applyNav(e.state));
+  $$('.screen').forEach(sec => {
+    if (sec.id === 'screen-home') return;
+    if (sec.querySelector(':scope > .back-arrow')) return;
+    const bar = sec.querySelector('.chatbar');
+    const b = makeBackBtn(bar ? 'in-bar' : 'top');
+    if (bar) bar.prepend(b); else sec.prepend(b);
+  });
+  $$('.modal .sheet').forEach(sh => {
+    if (sh.querySelector('.sheet-back')) return;
+    sh.prepend(makeBackBtn('sheet-back'));
+  });
+  const cb = $('#btnCommBack');
+  if (cb) {
+    cb.textContent = '\u2190';
+    cb.classList.add('back-arrow', 'in-bar');
+    cb.style.padding = '';
+    cb.onclick = (e) => { e.preventDefault(); goBack(); };
+  }
+}
 
 function canAutoJoin() {
   if (replaced || privateWait || roomId) return false;
@@ -612,6 +690,7 @@ $('#btnInvite').onclick = () => {
 };
 
 $$('[data-close]').forEach(b => b.onclick = closeModals);
+initBackUI();
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) closeModals(); }));
 
 $('#newMsgBadge').onclick = () => {

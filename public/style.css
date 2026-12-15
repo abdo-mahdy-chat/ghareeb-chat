@@ -273,3 +273,20 @@ body:fullscreen #app{max-width:none}
   display:grid;place-items:center;cursor:pointer;margin-inline-start:8px;padding:0;
 }
 .me-btn:active{border-color:var(--acc)}
+
+
+/* ---------------- سهم الرجوع ---------------- */
+.back-arrow{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:38px;height:38px;border-radius:50%;flex:0 0 auto;
+  background:#292A2D;color:#fff;border:1px solid #333438;
+  font-size:20px;line-height:1;cursor:pointer;padding:0;
+  -webkit-tap-highlight-color:transparent;
+}
+.back-arrow:active{background:#333438}
+.back-arrow.in-bar{margin-inline-end:8px}
+.back-arrow.top{position:absolute;top:14px;inset-inline-start:14px;z-index:5}
+.sheet{position:relative}
+.sheet .sheet-back{position:absolute;top:8px;inset-inline-end:10px;width:34px;height:34px;font-size:18px}
+.sheet h3{padding-inline-end:44px}
+#screen-queue .back-arrow.top{top:18px;inset-inline-start:18px}
