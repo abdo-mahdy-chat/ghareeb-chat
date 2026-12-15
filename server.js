@@ -667,6 +667,22 @@ app.post('/api/admin/push/setup', requireAdmin, async (req, res) => {
   res.json({ ok: true, enabled: Boolean(wp) });
 });
 
+app.get('/api/admin/push/subs', requireAdmin, async (req, res) => {
+  let subs = [];
+  try { subs = await db.listPushSubs(); } catch (_) {}
+  const now = Date.now();
+  res.set('cache-control', 'no-store');
+  res.json({
+    ok: true,
+    count: subs.length,
+    hosts: subs.map(s => {
+      let host = '';
+      try { host = new URL(s.endpoint).host; } catch (_) { host = 'invalid'; }
+      return { host, len: String(s.endpoint).length, p256dhLen: String(s.p256dh || '').length };
+    })
+  });
+});
+
 app.get('/api/admin/push/status', requireAdmin, async (req, res) => {
   const wp = await ensurePush();
   let subs = [];

@@ -106,6 +106,25 @@ function urlB64ToUint8Array(base64String) {
 }
 
 async function initPush() {
+  const localBtn = document.getElementById('btnLocalNotif');
+  if (localBtn) {
+    localBtn.onclick = async () => {
+      try {
+        if (Notification.permission !== 'granted') {
+          const p = await Notification.requestPermission();
+          if (p !== 'granted') { toast('المتصفح مش مسموح له بالإشعارات'); return; }
+        }
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (!reg) { toast('مفيش service worker مسجل — دوس "فعّل التنبيهات" الأول'); return; }
+        await reg.showNotification('غريب — اختبار من المتصفح', {
+          body: 'لو شفت الإشعار ده يبقى العرض شغال. المشكلة تبقى في التوصيل من السيرفر.',
+          tag: 'ghareeb-local-test',
+          vibrate: [180, 90, 180]
+        });
+        toast('الإشعار اتعرض من المتصفح');
+      } catch (e) { toast('فشل: ' + (e && e.message ? e.message : 'خطأ')); }
+    };
+  }
   const btn = document.getElementById('btnPush');
   if (!btn) return;
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
