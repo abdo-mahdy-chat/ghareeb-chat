@@ -8,8 +8,11 @@ let ok = false;
 
 function init() {
   const url = process.env.DATABASE_URL;
-  if (!url) { console.log('[db] no DATABASE_URL - running in memory only'); return; }
-  pool = new Pool({ connectionString: url, ssl: { rejectUnauthorized: false }, max: 4, idleTimeoutMillis: 30000 });
+  const parts = process.env.PGHOST && process.env.PGUSER && process.env.PGPASSWORD;
+  if (!url && !parts) { console.log('[db] no database config - running in memory only'); return; }
+  const cfg = { ssl: { rejectUnauthorized: false }, max: 4, idleTimeoutMillis: 30000 };
+  if (url) cfg.connectionString = url;      // pg يقرأ PGHOST/PGUSER/PGPASSWORD/... تلقائيًا لو مفيش URL
+  pool = new Pool(cfg);
   pool.on('error', e => console.log('[db] pool error', e.message));
   migrate();
 }
