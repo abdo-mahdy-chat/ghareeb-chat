@@ -10,6 +10,13 @@ const app = express();
 app.set('trust proxy', true);
 app.use(express.json());
 
+/* الـmanifest لازم يترجع بنوع application/manifest+json عشان كروم يعتبره صالح */
+app.get('/manifest.json', (req, res) => {
+  res.type('application/manifest+json');
+  res.set('cache-control', 'public, max-age=300');
+  res.sendFile(require('path').join(__dirname, 'public', 'manifest.json'));
+});
+
 /* ---------- أمان أساسي ---------- */
 app.disable('x-powered-by');
 app.use((req, res, next) => {
