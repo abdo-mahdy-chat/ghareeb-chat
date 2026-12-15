@@ -173,6 +173,53 @@ async function initPush() {
   };
 }
 
+
+/* ---------------- تثبيت التطبيق (PWA) ---------------- */
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  const b = document.getElementById('btnInstall');
+  if (b) b.textContent = 'ثبّت التطبيق ✓';
+});
+
+function initInstall() {
+  const btn = document.getElementById('btnInstall');
+  if (!btn) return;
+  btn.onclick = async () => {
+    if (installPrompt) {
+      installPrompt.prompt();
+      try {
+        const choice = await installPrompt.userChoice;
+        toast(choice && choice.outcome === 'accepted' ? 'اتثبّت التطبيق' : 'التثبيت اتلغى');
+      } catch (_) {}
+      installPrompt = null;
+      btn.textContent = 'ثبّت التطبيق';
+      return;
+    }
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+    if (standalone) { toast('التطبيق متثبت بالفعل'); return; }
+    toast('من قائمة كروم (⋮) اختار "إضافة إلى الشاشة الرئيسية" أو "تثبيت التطبيق"');
+    showInstallHelp();
+  };
+}
+
+function showInstallHelp() {
+  const box = document.getElementById('infoBody');
+  if (box && window.showInfo) { /* admin page has no modal */ }
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;inset:auto 12px 12px 12px;background:#1B1C1F;border:1px solid #333438;border-radius:14px;padding:14px;z-index:9999;line-height:1.8';
+  d.innerHTML = '<b>تثبيت غريب على الموبايل</b><br>١) افتح الموقع من كروم (مش من داخل فيسبوك أو واتساب).<br>٢) دوس قائمة ⋮ فوق يمين.<br>٣) اختار "تثبيت التطبيق" أو "إضافة إلى الشاشة الرئيسية".<br><span style="color:#A1A1AA">لو البند مش موجود، اعمل Refresh للصفحة واستنى ثانيتين وجرب تاني.</span>';
+  const close = document.createElement('button');
+  close.className = 'btn ghost small';
+  close.textContent = 'تمام';
+  close.style.marginTop = '10px';
+  close.onclick = () => d.remove();
+  d.appendChild(close);
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 20000);
+}
+
 function initSound() {
   const btn = document.getElementById('btnSound');
   if (!btn) return;
@@ -334,5 +381,6 @@ $('#btnLogout').onclick = async () => {
 
 initSound();
 initPush();
+initInstall();
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); }
 initPush();
