@@ -710,6 +710,112 @@ function renderRooms(list) {
 
 
 
+
+
+/* ---------------- رسايل صوتية ---------------- */
+let recorder = null, recChunks = [], recStart = 0;
+
+async function toggleRecord(onDone) {
+  if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recorder = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '' });
+    recChunks = [];
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
+    recorder.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      const secs = Math.max(1, Math.round((Date.now() - recStart) / 1000));
+      const blob = new Blob(recChunks, { type: 'audio/webm' });
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        try {
+          const r = await fetch('/api/upload', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ token, dataUrl: reader.result })
+          });
+          const d = await r.json();
+          if (d && d.ok) onDone(d.id, secs);
+          else toast('مش قادر أرفع الرسالة الصوتية');
+        } catch (_) { toast('فشل رفع الرسالة الصوتية'); }
+      };
+      reader.readAsDataURL(blob);
+      recorder = null;
+      document.querySelectorAll('.recording').forEach(el => el.classList.remove('recording'));
+    };
+    recStart = Date.now();
+    recorder.start();
+    toast('بسجّل… دوس تاني عشان توقف');
+  } catch (_) { toast('محتاج إذن المايك'); }
+}
+
+function audioEl(id) {
+  const wrap = document.createElement('div');
+  wrap.className = 'voice-note';
+  const a = document.createElement('audio');
+  a.controls = true;
+  a.preload = 'metadata';
+  a.src = '/media/' + id;
+  wrap.appendChild(a);
+  return wrap;
+}
+
+/* ---------------- صور في الشات والغرف ---------------- */
+async function pickAndUploadImage() {
+  return new Promise((resolve) => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*';
+    inp.onchange = async () => {
+      const file = inp.files && inp.files[0];
+      if (!file) return resolve(null);
+      try {
+        const dataUrl = await compressImage(file);
+        const r = await fetch('/api/upload', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ token, dataUrl })
+        });
+        const d = await r.json();
+        if (d && d.ok) return resolve(d.id);
+        toast(d && d.error === 'too_big' ? 'الصورة كبيرة — جرب صورة أصغر' : 'مش قادر أرفع الصورة');
+        resolve(null);
+      } catch (_) { toast('فشل رفع الصورة'); resolve(null); }
+    };
+    inp.click();
+  });
+}
+
+function compressImage(file, maxSide = 1280, quality = 0.72) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      let { width: w, height: h } = img;
+      const scale = Math.min(1, maxSide / Math.max(w, h));
+      w = Math.round(w * scale); h = Math.round(h * scale);
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      cv.getContext('2d').drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      resolve(cv.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad image')); };
+    img.src = url;
+  });
+}
+
+function imgEl(id) {
+  const a = document.createElement('a');
+  a.href = '/media/' + id;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  const im = document.createElement('img');
+  im.src = '/media/' + id;
+  im.className = 'msg-img';
+  im.loading = 'lazy';
+  a.appendChild(im);
+  return a;
+}
+
 /* ---------------- محادثاتي (محفوظة) ---------------- */
 let threadPartner = null;
 
@@ -754,18 +860,21 @@ async function openThread(partner, name) {
     const d = await r.json();
     $('#threadState').textContent = d.online ? 'متصل دلوقتي' : 'مش متصل — رسايلك محفوظة وهيشوفها لما يرجع';
     $('#threadDot').classList.toggle('off', !d.online);
-    (d.messages || []).forEach(m => addThreadMsg(m.text, m.mine ? 'me' : 'them', m.at));
+    (d.messages || []).forEach(m => addThreadMsg(m.text, m.mine ? 'me' : 'them', m.at, m.image));
     loadChats();
   } catch (_) {}
 }
 
-function addThreadMsg(text, cls, at) {
+function addThreadMsg(text, cls, at, image, audio) {
   const box = $('#threadMessages');
   const el = document.createElement('div');
   el.className = 'msg ' + cls;
   el.innerHTML = '<div class="msg-meta"></div><div class="msg-body"></div>';
   el.querySelector('.msg-meta').textContent = (cls === 'me' ? 'أنا' : '') + ' · ' + clockOfTs(at);
-  el.querySelector('.msg-body').textContent = text;
+  const body = el.querySelector('.msg-body');
+  if (text) body.textContent = text;
+  if (image) body.appendChild(imgEl(image));
+  if (audio) body.appendChild(audioEl(audio));
   box.appendChild(el);
   box.scrollTop = box.scrollHeight;
 }
@@ -1046,7 +1155,10 @@ function commMsgEl(x, mine) {
     const q = el.querySelector('.msg-reply');
     q.textContent = '↩ ' + x.replyName + ': ' + String(x.replyText || '').slice(0, 60);
   }
-  el.querySelector('.msg-body').textContent = x.text;
+  const bodyEl = el.querySelector('.msg-body');
+  if (x.text) bodyEl.textContent = x.text;
+  if (x.image) { bodyEl.appendChild(imgEl(x.image)); }
+  if (x.audio) { bodyEl.appendChild(audioEl(x.audio)); }
   el.onclick = () => setCommReply(x);
   return el;
 }
@@ -1111,6 +1223,22 @@ $('#btnCommBack').onclick = () => {
   if (history.state && history.state.v === 'community') history.back();
   else show('home');
 };
+
+$('#commAttach') && ($('#commAttach').onclick = async () => {
+  if (!currentCommunity) return;
+  const id = await pickAndUploadImage();
+  if (id) wsSend({ type: 'communityMsg', id: currentCommunity, text: '', image: id, replyTo: commReply ? commReply.id : null });
+});
+
+$('#commRecord') && ($('#commRecord').onclick = () => {
+  if (!currentCommunity) return;
+  const btn = $('#commRecord');
+  btn.classList.toggle('recording');
+  toggleRecord((id, secs) => {
+    btn.classList.remove('recording');
+    wsSend({ type: 'communityMsg', id: currentCommunity, text: '', audio: id, dur: secs });
+  });
+});
 
 $('#commForm').addEventListener('submit', e => {
   e.preventDefault();

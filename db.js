@@ -81,6 +81,13 @@ async function migrate() {
       body text,
       created_at timestamptz not null default now()
     );
+    create table if not exists media(
+      id text primary key,
+      mime text not null,
+      bytes bytea not null,
+      size int not null,
+      created_at timestamptz not null default now()
+    );
     create table if not exists dm_reads(
       sid text not null,
       partner text not null,
@@ -152,6 +159,16 @@ function trackMatch(a, b, kind) { q('insert into matches(sid_a, sid_b, kind) val
 function trackMessage(from, to, room, body) {
   q('insert into chat_messages(sid_from, sid_to, room, body) values ($1,$2,$3,$4)', [from, to, room, String(body).slice(0, 1000)]);
 }
+async function saveMedia(id, mime, buf) {
+  const r = await q('insert into media(id, mime, bytes, size) values ($1,$2,$3,$4)', [id, mime, buf, buf.length]);
+  return Boolean(r);
+}
+
+async function getMedia(id) {
+  const r = await q('select mime, bytes from media where id = $1', [id]);
+  return r && r.rows[0] ? r.rows[0] : null;
+}
+
 async function dmAdd(from, to, body, room) {
   const r = await q(`insert into chat_messages(sid_from, sid_to, room, body) values ($1,$2,$3,$4)
                      returning id, created_at`, [from, to, room || null, String(body).slice(0, 1000)]);
@@ -303,6 +320,6 @@ async function removePushSub(endpoint) {
   return q('delete from push_subs where endpoint = $1', [endpoint]);
 }
 
-module.exports = { dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+module.exports = { saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, isReady: () => ok };

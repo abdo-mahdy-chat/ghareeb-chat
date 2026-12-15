@@ -623,6 +623,35 @@ app.post('/api/communities/join', async (req, res) => {
 });
 
 /* ---------------- محادثات محفوظة ---------------- */
+/* ---------------- الصور ---------------- */
+app.post('/api/upload', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const dataUrl = String((req.body && req.body.dataUrl) || '');
+  const m = dataUrl.match(/^data:((image\/(png|jpeg|webp))|(audio\/(webm|mp4|mpeg|ogg)));base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return res.status(400).json({ ok: false, error: 'bad_media' });
+  const mime = m[1];
+  const buf = Buffer.from(m[6], 'base64');
+  const limit = mime.startsWith('audio/') ? 3 * 1024 * 1024 : 1.5 * 1024 * 1024;
+  if (buf.length > limit) return res.status(413).json({ ok: false, error: 'too_big' });
+  const id = crypto.randomBytes(9).toString('hex');
+  const okSave = await db.saveMedia(id, mime, buf);
+  if (!okSave) memMedia.set(id, { mime, bytes: buf });   // احتياطي لو الداتابيز مش متاحة
+  res.json({ ok: true, id, url: '/media/' + id });
+});
+
+const memMedia = new Map();
+
+app.get('/media/:id', async (req, res) => {
+  const mid = String(req.params.id || '');
+  let row = await db.getMedia(mid);
+  if (!row && memMedia.has(mid)) { const v = memMedia.get(mid); row = { mime: v.mime, bytes: v.bytes }; }
+  if (!row) return res.status(404).end();
+  res.set('content-type', row.mime);
+  res.set('cache-control', 'public, max-age=31536000, immutable');
+  res.send(Buffer.from(row.bytes));
+});
+
 app.get('/api/chats', async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
@@ -1174,7 +1203,9 @@ function handle(s, m) {
       if (now - s.lastMsgAt < 250) return;
       s.lastMsgAt = now;
       const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
-      if (!text) return;
+      const image = m.image ? String(m.image).slice(0, 64) : null;
+      const audio = m.audio ? String(m.audio).slice(0, 64) : null;
+      if (!text && !image && !audio) return;
       counters.messages += 1;
       if (!s.internal) db.dmAdd(s.id, room.a === s.id ? room.b : room.a, text, room.id).catch(() => {});
       if (!s.internal && room.msgs.length === 0) {
@@ -1183,9 +1214,9 @@ function handle(s, m) {
       const otherId = room.a === s.id ? room.b : room.a;
       const other = sessions.get(otherId);
       const mid = crypto.randomBytes(4).toString('hex');
-      room.msgs.push({ id: mid, from: s.id, text, ts: now });
+      room.msgs.push({ id: mid, from: s.id, text, image, audio, ts: now });
       if (room.msgs.length > 200) room.msgs.shift();
-      send(s.ws, { type: 'msg', id: mid, text, mine: true, ts: now });
+      send(s.ws, { type: 'msg', id: mid, text, image, audio, mine: true, ts: now });
       if (other) send(other.ws, { type: 'msg', id: mid, text, mine: false, ts: now });
       break;
     }
@@ -1225,7 +1256,9 @@ function handle(s, m) {
       const id = String(m.id || '');
       if (!s.community || s.community !== id) return;
       const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
-      if (!text) return;
+      const image = m.image ? String(m.image).slice(0, 64) : null;
+      const audio = m.audio ? String(m.audio).slice(0, 64) : null;
+      if (!text && !image && !audio) return;
       const now = Date.now();
       if (now - (s.lastCommunityMsgAt || 0) < 400) return;
       s.lastCommunityMsgAt = now;
@@ -1237,7 +1270,7 @@ function handle(s, m) {
         const orig = bucket.msgs.find(x => String(x.id) === String(m.replyTo));
         if (orig) reply = { replyName: orig.name, replyText: String(orig.text || '').slice(0, 80) };
       }
-      const entry = { id: crypto.randomBytes(4).toString('hex'), sid: s.id, name, text, ts: now, ...(reply || {}) };
+      const entry = { id: crypto.randomBytes(4).toString('hex'), sid: s.id, name, text, image, audio, ts: now, ...(reply || {}) };
       bucket.msgs.push(entry);
       if (bucket.msgs.length > 200) bucket.msgs.shift();
       db.addCommunityMessage(id, s.id, name, text, reply ? m.replyTo : null, reply ? reply.replyName : null, reply ? reply.replyText : null);
