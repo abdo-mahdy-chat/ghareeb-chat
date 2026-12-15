@@ -191,12 +191,12 @@ function compatible(a, b) {
 }
 
 function canAffordMatch(s) {
-  return s.freeMatches > 0 || s.credits >= MATCH_COST;
+  return true;   // المطابقة مجانية وغير محدودة للجميع
 }
 
 function chargeMatch(s) {
-  if (s.freeMatches > 0) { s.freeMatches -= 1; return; }
-  s.credits = Math.max(0, s.credits - MATCH_COST);
+  // مفيش خصم: الكردت بقى للدعوات بس ومش بيمنع أي مطابقة
+  return;
 }
 
 function dequeue(id) {
@@ -602,9 +602,6 @@ function handle(s, m) {
         return;
       }
       if (!canAffordMatch(s)) {
-        send(s.ws, { type: 'error', code: 'no_credits', text: `خلصت مطابقاتك المجانية. كل مطابقة بـ${MATCH_COST} كردت — اعمل لينك عزم لصحابك وخد ${INVITE_REWARD_INVITER} كردت.` });
-        pushState(s);
-        return;
       }
       dequeue(s.id);
       queue.push(s.id);

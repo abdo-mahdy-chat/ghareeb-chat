@@ -37,7 +37,7 @@ function canAutoJoin() {
   if (replaced || privateWait || roomId) return false;
   if (!state) return false;
   if (state.banned) return false;
-  return state.freeMatches > 0 || state.credits >= 5;
+  return true;   // المطابقة مجانية للجميع
 }
 
 function startRequeue(sec) {
@@ -122,10 +122,7 @@ function renderState() {
   if (!state) return;
   $('#credits').textContent = state.credits;
   $('#ppCount').textContent = state.passport.length;
-  const left = state.freeMatches;
-  $('#filterHint').textContent = left > 0
-    ? `مطابقتين مجانيتين للبداية — فاضل ${left} · بعدها كل مطابقة 5 كردت`
-    : `كل مطابقة بـ5 كردت — عندك ${state.credits} كردت`;
+  $('#filterHint').textContent = 'المطابقة مجانية وغير محدودة — الكردت بس لزيادة المميزات';
 }
 
 /* --------------------------------------------------------- boot + socket */
@@ -429,8 +426,8 @@ $('#btnCredits').onclick = () => {
   const link = location.origin + '/?invite=' + state.inviteCode;
   showInfo('الكردت', `
     <span class="big">${state.credits}</span>
-    <p>مطابقتين مجانيتين للبداية · بعدها كل مطابقة <b>5 كردت</b>. فاضل من المجاني: <b>${state.freeMatches}</b>.</p>
-    <p>لينك العزم: كل صاحب جديد يدخل من رابطك تاخد <b>10 كردت</b> — يعني صاحبين = أربع مطابقات.</p>
+    <p>المطابقة <b>مجانية وغير محدودة</b> — الكردت مش لازم عشان تبدأ، وهو لزيادة المميزات بس.</p>
+    <p>لينك العزم: كل صاحب جديد يدخل من رابطك تاخد <b>10 كردت</b>.</p>
     <div class="linkbox">${link}</div>`,
     [{ label: 'انسخ رابط الدعوة', cls: 'primary', fn: () => copyText(link) }]);
 };
@@ -451,7 +448,7 @@ $('#linkInvite').onclick = () => $('#btnInvite').click();
 $('#btnInvite').onclick = () => {
   const link = location.origin + '/?invite=' + state.inviteCode;
   showInfo('لينك العزم', `
-    <p>ابعت اللينك لصحابك. كل صاحب جديد يدخل منه تاخد <b>10 كردت</b>، وكل مطابقة بتكلف 5 كردت. يعني صاحبين = أربع مطابقات.</p>
+    <p>ابعت اللينك لصحابك. كل صاحب جديد يدخل منه تاخد <b>10 كردت</b>. المطابقة نفسها مجانية ومش محتاجة كردت.</p>
     <div class="linkbox">${link}</div>`,
     [{ label: 'انسخ الرابط', cls: 'primary', fn: () => copyText(link) }]);
 };
