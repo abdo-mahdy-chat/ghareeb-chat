@@ -119,7 +119,10 @@
       <div class="chatbar">
         <div class="who">
           <span class="online-dot" id="onlineDot"></span>
-          <span id="partnerName">غريب</span>
+          <div class="who-txt">
+            <span id="partnerName">غريب</span>
+            <span class="conn-state" id="connState">متصل</span>
+          </div>
         </div>
         <div class="tools">
           <button id="btnPin" title="تثبيت الغرفة"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5M8 3h8l-1 6 3 3v2H6v-2l3-3-1-6z"/></svg></button>
@@ -130,6 +133,7 @@
       </div>
 
       <div class="messages" id="messages"></div>
+      <button class="new-msg" id="newMsgBadge" type="button">رسالة جديدة ↓</button>
       <div class="typing" id="typing">بيكتب…</div>
 
       <form class="composer" id="msgForm">

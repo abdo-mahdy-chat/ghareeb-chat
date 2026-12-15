@@ -644,13 +644,13 @@ function handle(s, m) {
     case 'msg': {
       const room = s.roomId ? rooms.get(s.roomId) : null;
       if (!room) { send(s.ws, { type: 'error', code: 'no_room', text: 'مفيش شات شغال' }); return; }
-      counters.messages += 1;
-      db.trackMessage(s.id, room.a === s.id ? room.b : room.a, room.id, text);
       const now = Date.now();
       if (now - s.lastMsgAt < 250) return;
       s.lastMsgAt = now;
       const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
       if (!text) return;
+      counters.messages += 1;
+      db.trackMessage(s.id, room.a === s.id ? room.b : room.a, room.id, text);
       const otherId = room.a === s.id ? room.b : room.a;
       const other = sessions.get(otherId);
       const mid = crypto.randomBytes(4).toString('hex');

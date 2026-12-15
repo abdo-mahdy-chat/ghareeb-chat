@@ -240,3 +240,15 @@ body:fullscreen #app{max-width:none}
 .steps b{font-size:15px}
 .steps p{margin:2px 0 0;font-size:14px;color:var(--dim);line-height:1.5}
 @media(max-width:380px){.stats-row{grid-template-columns:repeat(2,1fr)}}
+
+/* ---------- واجهة المحادثة ---------- */
+.who-txt{display:flex;flex-direction:column;line-height:1.2}
+.conn-state{font-size:11px;color:var(--dim)}
+.conn-state.off{color:var(--warn)}
+.msg-meta{font-size:11px;color:rgba(255,255,255,.62);margin-bottom:2px}
+.msg.them .msg-meta{color:var(--dim)}
+.new-msg{
+  display:none;margin:6px auto 0;background:var(--acc);color:#fff;border:none;
+  border-radius:999px;padding:8px 14px;font-family:inherit;font-size:13px;cursor:pointer;
+}
+.new-msg.on{display:block}

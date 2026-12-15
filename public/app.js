@@ -107,14 +107,38 @@ function unlockSfx() { sfx.boot(); }
 ['pointerdown', 'touchstart', 'keydown'].forEach(ev =>
   window.addEventListener(ev, unlockSfx, { passive: true }));
 
-function addMsg(text, cls, id) {
+let partnerLabel = 'غريب';
+
+function clockOf(ts) {
+  const d = ts ? new Date(ts) : new Date();
+  return d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+}
+
+function addMsg(text, cls, id, ts, name) {
   const el = document.createElement('div');
   el.className = 'msg ' + cls;
-  el.textContent = text;
   if (id) el.dataset.id = id;
+  if (cls === 'me' || cls === 'them') {
+    const meta = document.createElement('div');
+    meta.className = 'msg-meta';
+    meta.textContent = `${name || (cls === 'me' ? 'أنا' : partnerLabel)} · ${clockOf(ts)}`;
+    el.appendChild(meta);
+    const body = document.createElement('div');
+    body.className = 'msg-body';
+    body.textContent = text;
+    el.appendChild(body);
+  } else {
+    el.textContent = text;
+  }
   const box = $('#messages');
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.appendChild(el);
-  box.scrollTop = box.scrollHeight;
+  if (atBottom || cls === 'me') {
+    box.scrollTop = box.scrollHeight;
+    $('#newMsgBadge').classList.remove('on');
+  } else {
+    $('#newMsgBadge').classList.add('on');
+  }
   return el;
 }
 
@@ -161,7 +185,13 @@ function connect() {
     onEvent(m);
   };
 
+  ws.onopen = () => {
+    const el = $('#connState');
+    if (el) { el.textContent = 'متصل'; el.classList.remove('off'); }
+  };
   ws.onclose = () => {
+    const el = $('#connState');
+    if (el) { el.textContent = 'الاتصال اتقطع — بنحاول نرجع…'; el.classList.add('off'); }
     if (replaced) return;                       // مكان تاني فتح الجلسة: منعملش reconnect
     setTimeout(() => { if (token) connect(); }, 1500);
   };
@@ -220,12 +250,13 @@ function onEvent(m) {
       privateWait = false;
       const city = m.partner.city ? `<span class="partner-city">${m.partner.city}</span>` : '';
       $('#partnerName').innerHTML = `${m.partner.name}${city}`;
+      partnerLabel = m.partner.name || 'غريب';
       $('#onlineDot').classList.remove('off');
       $('#messages').innerHTML = '';
       $('#typing').classList.remove('on');
       if (m.icebreaker) addMsg('سؤال يفتح الكلام: ' + m.icebreaker, 'sys');
       else addMsg('اتوصلتوا. قول أهلاً', 'sys');
-      (m.history || []).forEach(x => addMsg(x.text, x.from === m.selfId ? 'me' : 'them', x.id));
+      (m.history || []).forEach(x => addMsg(x.text, x.from === m.selfId ? 'me' : 'them', x.id, x.ts));
       show('chat');
       $('#msgInput').focus();
       break;
@@ -233,7 +264,7 @@ function onEvent(m) {
 
     case 'msg':
       $('#typing').classList.remove('on');
-      addMsg(m.text, m.mine ? 'me' : 'them', m.id);
+      addMsg(m.text, m.mine ? 'me' : 'them', m.id, m.ts);
       if (!m.mine) sfx.play('recv');
       break;
 
@@ -388,7 +419,13 @@ $('#btnPin').onclick = () => {
 $('#btnMute').onclick = () => {
   muted = !muted;
   localStorage.setItem('rc_muted', muted ? '1' : '0');
-  $('#btnMute').classList.toggle('off', muted);
+  $('#newMsgBadge').onclick = () => {
+  const box = $('#messages');
+  box.scrollTop = box.scrollHeight;
+  $('#newMsgBadge').classList.remove('on');
+};
+
+$('#btnMute').classList.toggle('off', muted);
   $('#btnMute').classList.toggle('on', muted);
   toast(muted ? 'التنبيه اتكتم' : 'التنبيه رجع');
 };
@@ -456,6 +493,12 @@ $('#btnInvite').onclick = () => {
 
 $$('[data-close]').forEach(b => b.onclick = closeModals);
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) closeModals(); }));
+
+$('#newMsgBadge').onclick = () => {
+  const box = $('#messages');
+  box.scrollTop = box.scrollHeight;
+  $('#newMsgBadge').classList.remove('on');
+};
 
 $('#btnMute').classList.toggle('off', muted);
 $('#btnMute').classList.toggle('on', muted);
