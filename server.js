@@ -63,7 +63,7 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 /* ---------------- إشعارات Web Push ---------------- */
 const VAPID_PUBLIC = process.env.VAPID_PUBLIC_KEY || '';
 const VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY || '';
-const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:admin@ghareeb-chat.onrender.com';
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'https://ghareeb-chat.onrender.com';
 let webpush = null;
 let vapidPub = VAPID_PUBLIC;
 let vapidMissAt = 0;
@@ -90,20 +90,32 @@ async function ensurePush() {
 ensurePush();
 
 async function pushToAdmins(payload) {
-  if (!(await ensurePush())) return { sent: 0, total: 0 };
+  if (!(await ensurePush())) return { sent: 0, total: 0, results: [] };
   let subs = [];
-  try { subs = await db.listPushSubs(); } catch (_) { return { sent: 0, total: 0 }; }
+  try { subs = await db.listPushSubs(); } catch (_) { return { sent: 0, total: 0, results: [] }; }
+  const body = JSON.stringify({
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    ...payload
+  });
+  const options = { TTL: 3600, urgency: 'high' };
   let sent = 0;
+  const results = [];
   for (const s of subs) {
     const sub = { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } };
     try {
-      await webpush.sendNotification(sub, JSON.stringify(payload));
+      const r = await webpush.sendNotification(sub, body, options);
       sent += 1;
+      results.push({ ok: true, status: r && r.statusCode });
+      console.log('[push] sent', r && r.statusCode, String(s.endpoint).slice(0, 40));
     } catch (e) {
-      if (e && (e.statusCode === 404 || e.statusCode === 410)) { try { await db.removePushSub(s.endpoint); } catch (_) {} }
+      const code = e && e.statusCode;
+      results.push({ ok: false, status: code || null, body: String((e && (e.body || e.message)) || '').slice(0, 200) });
+      console.log('[push] failed', code, String((e && (e.body || e.message)) || '').slice(0, 200));
+      if (code === 404 || code === 410) { try { await db.removePushSub(s.endpoint); } catch (_) {} }
     }
   }
-  return { sent, total: subs.length };
+  return { sent, total: subs.length, results };
 }
 
 const COUNTRIES = {
@@ -719,6 +731,13 @@ app.post('/api/admin/push/test', requireAdmin, async (req, res) => {
     url: '/admin'
   });
   res.json({ ok: true, ...r });
+});
+
+app.post('/api/admin/push/clear', requireAdmin, async (req, res) => {
+  let subs = [];
+  try { subs = await db.listPushSubs(); } catch (_) {}
+  for (const s of subs) { try { await db.removePushSub(s.endpoint); } catch (_) {} }
+  res.json({ ok: true, removed: subs.length });
 });
 
 app.get('/api/admin/queue', requireAdmin, (req, res) => {

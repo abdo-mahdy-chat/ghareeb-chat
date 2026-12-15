@@ -9,9 +9,12 @@ self.addEventListener('push', (event) => {
   }
   event.waitUntil(self.registration.showNotification(d.title || 'غريب', {
     body: d.body || '',
+    icon: d.icon || '/icons/icon-192.png',
+    badge: d.badge || '/icons/icon-192.png',
     tag: 'ghareeb-visitor',
     renotify: true,
-    vibrate: [180, 90, 180],
+    requireInteraction: false,
+    vibrate: [200, 100, 200],
     data: { url: d.url || '/admin' }
   }));
 });
