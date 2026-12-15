@@ -34,19 +34,50 @@ function wsSend(obj) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
 }
 
-function beep() {
-  if (muted) return;
-  try {
-    const ctx = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+/* --------------------------------------------------------------- sounds */
+const sfx = {
+  ctx: null,
+  boot() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { this.ctx = new AC(); } catch (_) { return null; }
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    return this.ctx;
+  },
+  blip(freq, at, dur, vol) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t0 = ctx.currentTime + at;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
-    o.frequency.value = 620;
-    g.gain.value = 0.05;
+    o.type = 'sine';
+    o.frequency.setValueAtTime(freq, t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     o.connect(g); g.connect(ctx.destination);
-    o.start();
-    setTimeout(() => { o.stop(); }, 90);
-  } catch (_) {}
-}
+    o.start(t0); o.stop(t0 + dur + 0.03);
+  },
+  play(kind) {
+    if (muted) return;
+    const ctx = this.boot();
+    if (!ctx || ctx.state !== 'running') return;
+    if (kind === 'sent') {
+      this.blip(760, 0, 0.07, 0.03);                                  // نقرة خفيفة عند الإرسال
+    } else {
+      this.blip(560, 0, 0.09, 0.05);                                  // نغمتين هاديتين لما توصلك رسالة
+      this.blip(840, 0.08, 0.13, 0.045);
+    }
+  }
+};
+
+/* المتصفح بيمنع الصوت قبل أول لمسة — بنفتح الصوت أول تفاعل من المستخدم */
+window.__sfx = sfx;   /* للتشخيص فقط */
+function unlockSfx() { sfx.boot(); }
+['pointerdown', 'touchstart', 'keydown'].forEach(ev =>
+  window.addEventListener(ev, unlockSfx, { passive: true }));
 
 function addMsg(text, cls, id) {
   const el = document.createElement('div');
@@ -163,7 +194,7 @@ function onEvent(m) {
     case 'msg':
       $('#typing').classList.remove('on');
       addMsg(m.text, m.mine ? 'me' : 'them', m.id);
-      if (!m.mine) beep();
+      if (!m.mine) sfx.play('recv');
       break;
 
     case 'msgDeleted': {
@@ -327,6 +358,7 @@ $('#msgForm').addEventListener('submit', e => {
   const text = input.value.trim();
   if (!text) return;
   wsSend({ type: 'msg', text });
+  sfx.play('sent');
   input.value = '';
   clearTimeout(typingTimer);
   typingActive = false;
