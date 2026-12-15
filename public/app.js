@@ -277,7 +277,6 @@ $('#btnStart').onclick = () => {
   }
   wsSend({ type: 'join', filter: chosenFilter });
   show('queue');
-  $('#queueInfo').textContent = 'بندوّر على حد…';
 };
 
 $('#btnCancel').onclick = () => {
