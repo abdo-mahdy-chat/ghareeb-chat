@@ -6,6 +6,7 @@ const $$ = sel => [...document.querySelectorAll(sel)];
 let token = localStorage.getItem('rc_token') || null;
 let ws = null;
 let state = null;
+let mySid = null;   // معرّف جلستي على السيرفر
 let roomId = null;
 let pendingRoom = null;          // private room code from ?room=
 let pinned = false;
@@ -94,6 +95,15 @@ function makeBackBtn(extra) {
 }
 
 function initBackUI() {
+  // ارتفاع الهيدر الفعلي عشان شاشة الغرفة تاخد باقي الشاشة بالظبط
+  const hdr = document.querySelector('.topbar') || document.querySelector('header');
+  const setHdr = () => {
+    const h = hdr ? hdr.getBoundingClientRect().height : 64;
+    document.documentElement.style.setProperty('--hdr', Math.round(h) + 'px');
+  };
+  setHdr();
+  window.addEventListener('resize', setHdr);
+  window.addEventListener('orientationchange', () => setTimeout(setHdr, 300));
   history.replaceState(history.state || { v: 'home', m: null }, '');
   window.addEventListener('popstate', (e) => applyNav(e.state));
   $$('.screen').forEach(sec => {
@@ -284,6 +294,7 @@ function connect() {
 function onEvent(m) {
   switch (m.type) {
     case 'ready':
+      if (m.sessionId) mySid = m.sessionId;
       if (typeof m.online === 'number') { $('#onlineCount').textContent = m.online; $('#queueOnline').textContent = m.online; }
       state = m.state;
       renderState();
@@ -314,7 +325,21 @@ function onEvent(m) {
       break;
 
     case 'voicePeers': {
+      voice.host = m.host || null;
       (m.peers || []).forEach(p => { voice.names[p.sid] = p.name; offerTo(p.sid); });
+      if (m.muted) setMuted(true);
+      break;
+    }
+
+    case 'voiceApproved': {
+      setMuted(false);
+      toast('اتقبلت — مايكك شغال دلوقتي');
+      voiceUi();
+      break;
+    }
+
+    case 'voiceDenied': {
+      toast('طلبك اترفض');
       break;
     }
 
@@ -324,10 +349,14 @@ function onEvent(m) {
     }
 
     case 'voiceState': {
-      voice.peerCount = (m.peers || []).length;
-      if (voice.active && !(m.peers || []).some(p => p.sid === state.id)) {
-        // اتشال من المكالمة (مثلاً آخر واحد خرج)
-        if (!(m.peers || []).length) stopVoice(false);
+      voice.members = m.peers || [];
+      voice.host = m.host || null;
+      voice.requests = m.requests || [];
+      voice.peerCount = voice.members.length;
+      if (voice.active) {
+        const me = voice.members.find(p => mySid && p.sid === mySid);
+        if (me && typeof me.muted === 'boolean' && me.muted !== voice.muted) setMuted(me.muted, true);
+        if (!voice.members.length) stopVoice(false);
       }
       voiceUi();
       break;
@@ -394,7 +423,7 @@ function onEvent(m) {
       const box = $('#commMessages');
       box.innerHTML = '';
       clearCommReply();
-      (m.history || []).forEach(x => box.appendChild(commMsgEl(x, x.sid === state.id)));
+      (m.history || []).forEach(x => box.appendChild(commMsgEl(x, mySid && x.sid === mySid)));
       box.scrollTop = box.scrollHeight;
       break;
     }
@@ -669,26 +698,80 @@ const voice = {
   local: null,
   peers: new Map(),     // sid -> RTCPeerConnection
   muted: false,
-  names: {}
+  names: {},
+  host: null,
+  members: [],
+  requests: [],
+  audioEl: null
 };
 
+function initialsOf(name) {
+  const n = String(name || '؟').replace('غريب من ', '').trim();
+  return n ? n.slice(0, 1) : '؟';
+}
+
+function renderStage() {
+  const tiles = $('#liveTiles');
+  if (!tiles) return;
+  const members = voice.members || [];
+  const head = $('#commMembers');
+  if (head) head.textContent = members.length ? '● لايف · ' + members.length + ' موجود' : '';
+  tiles.innerHTML = '';
+  members.forEach((p, i) => {
+    const el = document.createElement('div');
+    el.className = 'live-tile' + ((voice.host ? p.sid === voice.host : i === 0) ? ' main' : '');
+    el.innerHTML = '<div class="av"></div><div class="nm"></div><div class="st"></div>';
+    el.querySelector('.av').textContent = initialsOf(p.name);
+    el.querySelector('.nm').textContent = p.name;
+    el.querySelector('.st').textContent = p.muted ? 'بيسمع' : (p.sid === voice.host ? 'بيتكلم · صاحب الغرفة' : 'بيتكلم');
+    tiles.appendChild(el);
+  });
+
+  const reqBox = $('#liveRequests');
+  if (reqBox) {
+    reqBox.innerHTML = '';
+    if (voice.host === mySid && (voice.requests || []).length) {
+      voice.requests.forEach(r => {
+        const row = document.createElement('div');
+        row.className = 'req';
+        row.innerHTML = '<span></span><span class="acts"></span>';
+        row.querySelector('span').textContent = r.name + ' عايز يتكلم';
+        const ok = document.createElement('button');
+        ok.className = 'btn primary tiny'; ok.textContent = 'اقبل';
+        ok.onclick = () => wsSend({ type: 'voiceApprove', id: voice.room || currentCommunity, sid: r.sid });
+        const no = document.createElement('button');
+        no.className = 'btn ghost tiny'; no.textContent = 'رفض';
+        no.onclick = () => wsSend({ type: 'voiceReject', id: voice.room || currentCommunity, sid: r.sid });
+        row.querySelector('.acts').appendChild(ok); row.querySelector('.acts').appendChild(no);
+        reqBox.appendChild(row);
+      });
+    }
+  }
+}
+
 function voiceUi() {
-  const btn = $('#btnVoice'), state = $('#voiceState'), mute = $('#btnMute'), leave = $('#btnVoiceLeave');
+  const btn = $('#btnVoice'), stateEl = $('#voiceState'), mute = $('#btnMute'), leave = $('#btnVoiceLeave'), req = $('#btnRequestSpeak');
   if (!btn) return;
+  renderStage();
   if (voice.active) {
     btn.classList.add('hidden');
     mute.classList.remove('hidden');
     leave.classList.remove('hidden');
-    mute.textContent = voice.muted ? 'شغّل المايك' : 'كتم المايك';
-    const others = [...voice.peers.keys()].length;
-    state.textContent = 'انت في المكالمة' + (others ? ' · معاك ' + others : ' · مستني حد يخش');
+    mute.textContent = voice.muted ? '🔇 شغّل المايك' : '🎤 كتم';
+    const isHost = Boolean(voice.host && mySid && voice.host === mySid);
+    if (req) {
+      if (voice.muted && !isHost) req.classList.remove('hidden');
+      else req.classList.add('hidden');
+    }
+    stateEl.textContent = voice.muted ? 'بتسمع بس — اطلب تتكلم' : 'مايكك شغال';
   } else {
     btn.classList.remove('hidden');
     mute.classList.add('hidden');
     leave.classList.add('hidden');
-    const n = voice.peerCount || 0;
-    state.textContent = n ? 'فيه مكالمة صوتية شغالة · ' + n + ' بيتكلموا' : '';
-    btn.textContent = n ? '🎙 انضم للمكالمة' : '🎙 اتكلم صوت';
+    if (req) req.classList.add('hidden');
+    const n = (voice.members || []).length;
+    btn.textContent = n ? '🎙 ادخل الصوت (' + n + ')' : '🎙 ادخل الصوت';
+    stateEl.textContent = n ? 'فيه ناس في الصوت دلوقتي' : '';
   }
 }
 
@@ -739,6 +822,14 @@ function newPeer(sid, polite) {
 }
 
 
+
+function setMuted(muted, silent) {
+  voice.muted = Boolean(muted);
+  if (voice.local) voice.local.getAudioTracks().forEach(tr => { tr.enabled = !voice.muted; });
+  if (!silent) wsSend({ type: 'voiceMute', id: voice.room || currentCommunity, muted: voice.muted });
+  voiceUi();
+}
+
 function showUnmuteHint() {
   let btn = document.getElementById('btnUnmuteAudio');
   if (btn) { btn.classList.remove('hidden'); return; }
@@ -770,6 +861,7 @@ async function startVoice() {
   voice.active = true;
   voice.room = currentCommunity;
   voice.muted = false;
+  voice.members = [];
   // عنصر صوت جاهز من نفس لمسة المستخدم — الموبايل بيمنع تشغيل عنصر جديد بعد كده
   if (!voice.audioEl) {
     voice.audioEl = document.createElement('audio');
@@ -977,9 +1069,11 @@ initBackUI();
 $('#btnVoice') && ($('#btnVoice').onclick = () => startVoice());
 $('#btnMute') && ($('#btnMute').onclick = () => {
   if (!voice.local) return;
-  voice.muted = !voice.muted;
-  voice.local.getAudioTracks().forEach(t => { t.enabled = !voice.muted; });
-  voiceUi();
+  setMuted(!voice.muted);
+});
+$('#btnRequestSpeak') && ($('#btnRequestSpeak').onclick = () => {
+  wsSend({ type: 'voiceRequest', id: voice.room || currentCommunity });
+  toast('طلبك اتبعت لصاحب الغرفة');
 });
 $('#btnVoiceLeave') && ($('#btnVoiceLeave').onclick = () => stopVoice(true));
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) closeModals(); }));

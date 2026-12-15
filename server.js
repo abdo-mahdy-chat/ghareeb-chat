@@ -532,7 +532,7 @@ function sidFromToken(req) {
 }
 
 /* ---------------- غرف صوتية (WebRTC signaling) ---------------- */
-const voiceRooms = new Map();   // communityId -> Set(sid)
+const voiceRooms = new Map();   // communityId -> { host, members:Set, requests:Set, muted:Map }
 
 function sessionDisplayName(s) {
   if (!s) return 'غريب';
@@ -540,18 +540,40 @@ function sessionDisplayName(s) {
   return prof.username && (prof.privacy || 'public') !== 'anonymous' ? prof.username : `غريب من ${countryName(s.country)}`;
 }
 
+function voiceRoom(id, create) {
+  let r = voiceRooms.get(id);
+  if (!r && create) {
+    r = { host: null, members: new Set(), requests: new Set(), muted: new Map() };
+    voiceRooms.set(id, r);
+  }
+  return r || null;
+}
+
 function voicePeers(id) {
-  const set = voiceRooms.get(id) || new Set();
-  return [...set].filter(sid => sessions.has(sid)).map(sid => ({ sid, name: sessionDisplayName(sessions.get(sid)) }));
+  const r = voiceRoom(id, false);
+  if (!r) return [];
+  return [...r.members].filter(sid => sessions.has(sid)).map(sid => ({
+    sid, name: sessionDisplayName(sessions.get(sid)), muted: Boolean(r.muted.get(sid))
+  }));
+}
+
+function voicePayload(id) {
+  const r = voiceRoom(id, false);
+  return {
+    type: 'voiceState',
+    id,
+    host: r ? r.host : null,
+    peers: voicePeers(id),
+    requests: r ? [...r.requests].filter(sid => sessions.has(sid)).map(sid => ({ sid, name: sessionDisplayName(sessions.get(sid)) })) : []
+  };
 }
 
 function broadcastVoice(id) {
-  const peers = voicePeers(id);
-  const payload = { type: 'voiceState', id, peers };
-  const inCall = voiceRooms.get(id) || new Set();
+  const payload = voicePayload(id);
+  const r = voiceRoom(id, false);
   for (const s of sessions.values()) {
     if (!s.ws) continue;
-    if (s.community === id || inCall.has(s.id)) send(s.ws, payload);
+    if (s.community === id || (r && r.members.has(s.id))) send(s.ws, payload);
   }
 }
 
@@ -1027,9 +1049,12 @@ wss.on('connection', (ws, req) => {
     dequeue(s.id);
     broadcastRooms();
     if (s.community && voiceRooms.has(s.community)) {
-      const set = voiceRooms.get(s.community);
-      set.delete(s.id);
-      if (!set.size) voiceRooms.delete(s.community);
+      const r = voiceRooms.get(s.community);
+      r.members.delete(s.id);
+      r.requests.delete(s.id);
+      r.muted.delete(s.id);
+      if (r.host === s.id) r.host = [...r.members][0] || null;
+      if (!r.members.size) voiceRooms.delete(s.community);
       broadcastVoice(s.community);
     }
     if (s.roomId) endRoom(s.roomId, 'disconnected', s.id);
@@ -1156,13 +1181,17 @@ function handle(s, m) {
     case 'voiceJoin': {
       const id = String(m.id || '');
       if (!s.community || s.community !== id) return;
-      if (!voiceRooms.has(id)) voiceRooms.set(id, new Set());
-      const set = voiceRooms.get(id);
-      const existing = [...set].filter(sid => sid !== s.id);
-      set.add(s.id);
-      send(s.ws, { type: 'voicePeers', id, peers: existing.map(sid => ({ sid, name: sessionDisplayName(sessions.get(sid)) })) });
+      const r = voiceRoom(id, true);
+      const existing = [...r.members].filter(sid => sid !== s.id);
+      r.members.add(s.id);
+      if (!r.host) { r.host = s.id; r.muted.set(s.id, false); }
+      else if (!r.muted.has(s.id)) r.muted.set(s.id, true);   // الداخل الجديد بيسمع الأول
+      send(s.ws, {
+        type: 'voicePeers', id, host: r.host, muted: Boolean(r.muted.get(s.id)),
+        peers: existing.filter(sid => sessions.has(sid)).map(sid => ({ sid, name: sessionDisplayName(sessions.get(sid)), muted: Boolean(r.muted.get(sid)) }))
+      });
       broadcastVoice(id);
-      console.log('[voice-join]', id, s.id.slice(0, 6), 'peers=' + existing.length);
+      console.log('[voice-join]', id, s.id.slice(0, 6), 'peers=' + existing.length, 'host=' + String(r.host).slice(0, 6));
       break;
     }
     case 'voiceSignal': {
@@ -1171,12 +1200,56 @@ function handle(s, m) {
       if (target && target.ws) send(target.ws, { type: 'voiceSignal', from: s.id, data: m.data });
       break;
     }
+    case 'voiceMute': {
+      const id = String(m.id || '');
+      const r = voiceRoom(id, false);
+      if (!r || !r.members.has(s.id)) return;
+      r.muted.set(s.id, Boolean(m.muted));
+      broadcastVoice(id);
+      break;
+    }
+    case 'voiceRequest': {
+      const id = String(m.id || '');
+      const r = voiceRoom(id, false);
+      if (!r || !r.members.has(s.id)) return;
+      if (r.host === s.id) return;
+      r.requests.add(s.id);
+      broadcastVoice(id);
+      break;
+    }
+    case 'voiceApprove': {
+      const id = String(m.id || '');
+      const r = voiceRoom(id, false);
+      if (!r || r.host !== s.id) return;
+      const target = String(m.sid || '');
+      if (!r.members.has(target)) return;
+      r.requests.delete(target);
+      r.muted.set(target, false);
+      const ts = sessions.get(target);
+      if (ts && ts.ws) send(ts.ws, { type: 'voiceApproved', id });
+      broadcastVoice(id);
+      break;
+    }
+    case 'voiceReject': {
+      const id = String(m.id || '');
+      const r = voiceRoom(id, false);
+      if (!r || r.host !== s.id) return;
+      const target = String(m.sid || '');
+      r.requests.delete(target);
+      const ts = sessions.get(target);
+      if (ts && ts.ws) send(ts.ws, { type: 'voiceDenied', id });
+      broadcastVoice(id);
+      break;
+    }
     case 'voiceLeave': {
       const id = String(m.id || '');
-      const set = voiceRooms.get(id);
-      if (set) {
-        set.delete(s.id);
-        if (!set.size) voiceRooms.delete(id);
+      const r = voiceRoom(id, false);
+      if (r) {
+        r.members.delete(s.id);
+        r.requests.delete(s.id);
+        r.muted.delete(s.id);
+        if (r.host === s.id) r.host = [...r.members][0] || null;
+        if (!r.members.size) voiceRooms.delete(id);
       }
       broadcastVoice(id);
       break;

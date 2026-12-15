@@ -142,13 +142,18 @@
           </div>
         </div>
       </div>
-      <div class="voice-bar" id="voiceBar">
-        <button class="btn primary small" id="btnVoice" type="button">🎙 اتكلم صوت</button>
-        <span class="voice-state" id="voiceState"></span>
-        <button class="btn ghost small hidden" id="btnMute" type="button">كتم المايك</button>
-        <button class="btn ghost small hidden" id="btnVoiceLeave" type="button">اخرج من المكالمة</button>
+      <div class="live-stage" id="liveStage">
+        <div class="live-tiles" id="liveTiles"></div>
+        <div class="live-requests" id="liveRequests"></div>
+        <div class="messages live-chat" id="commMessages"></div>
       </div>
-      <div class="messages" id="commMessages"></div>
+      <div class="voice-bar" id="voiceBar">
+        <button class="btn primary small" id="btnVoice" type="button">🎙 ادخل الصوت</button>
+        <button class="btn ghost small hidden" id="btnRequestSpeak" type="button">✋ اطلب اتكلم</button>
+        <button class="btn ghost small hidden" id="btnMute" type="button">🎤 كتم</button>
+        <button class="btn ghost small hidden" id="btnVoiceLeave" type="button">خروج</button>
+        <span class="voice-state" id="voiceState"></span>
+      </div>
       <form class="composer" id="commForm">
         <input id="commInput" placeholder="اكتب في الغرفة…" autocomplete="off" maxlength="1000">
         <button type="submit" class="btn primary">إرسال</button>
