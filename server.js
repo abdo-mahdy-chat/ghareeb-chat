@@ -368,6 +368,8 @@ function createSession(country, inviteCode) {
 
 function stateOf(s) {
   return {
+    displayName: displayName(s),
+    avatar: (s.profile && s.profile.avatar) || null,
     credits: s.credits,
     freeMatches: s.freeMatches,
     city: s.city,
@@ -860,7 +862,7 @@ function moderate(text) {
 app.get('/api/posts', async (req, res) => {
   const sid = sidFromToken(req) || '';
   res.set('cache-control', 'no-store');
-  let rows = await db.listPosts(sid, Math.min(Number(req.query.limit) || 20, 50), req.query.community || null);
+  let rows = await db.listPosts(sid, Math.min(Number(req.query.limit) || 20, 50), req.query.community || null, req.query.user ? String(req.query.user).slice(0, 64) : null);
   rows = rows || [];
   if (req.query.mine && sid) rows = rows.filter(x => x.sid === sid);
   res.json({ ok: true, posts: rows });
@@ -956,6 +958,29 @@ app.delete('/api/notifications/:id', async (req, res) => {
 });
 
 /* ================= النقاط والمتصدرين ================= */
+app.get('/api/users/:sid', async (req, res) => {
+  const sid = String(req.params.sid || '').slice(0, 64);
+  if (!sid) return res.status(400).json({ ok: false, error: 'bad_sid' });
+  res.set('cache-control', 'no-store');
+  const prof = (await db.getPublicProfile(sid)) || {};
+  const points = (await db.totalPoints(sid)) || 0;
+  const badges = (await db.userBadges(sid)) || [];
+  const level = points >= 2000 ? 'أسطورة' : points >= 500 ? 'خبير' : points >= 100 ? 'نشط' : 'مبتدئ';
+  const posts = (await db.listPosts(sidFromToken(req) || '', 50, null, sid)) || [];
+  res.json({
+    ok: true,
+    profile: {
+      sid,
+      username: prof.username || null,
+      bio: prof.bio || null,
+      avatar: prof.avatar || null,
+      cover: prof.cover || null,
+      verified: Boolean(prof.verified)
+    },
+    points, level, badges, posts
+  });
+});
+
 app.get('/api/me/points', async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
@@ -1194,6 +1219,28 @@ app.post('/api/block', async (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/profile/avatar', rateLimit('avatar', 10, 600000), async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const image = String((req.body && req.body.image) || '').slice(0, 64);
+  if (!image) return res.status(400).json({ ok: false, error: 'bad_image' });
+  await db.setProfileMedia(sid, 'avatar', 'img:' + image);
+  const s = sessions.get(sid);
+  if (s) { s.profile = s.profile || {}; s.profile.avatar = 'img:' + image; }
+  res.json({ ok: true, avatar: 'img:' + image });
+});
+
+app.post('/api/profile/cover', rateLimit('coverimg', 10, 600000), async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const image = String((req.body && req.body.image) || '').slice(0, 64);
+  if (!image) return res.status(400).json({ ok: false, error: 'bad_image' });
+  await db.setProfileMedia(sid, 'cover', image);
+  const s = sessions.get(sid);
+  if (s) { s.profile = s.profile || {}; s.profile.cover = image; }
+  res.json({ ok: true, cover: image });
+});
+
 app.post('/api/report', async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
@@ -1305,10 +1352,10 @@ app.get('/api/profile', async (req, res) => {
   const s = sessions.get(sid);
   const fromDb = await db.getProfile(sid);
   res.set('cache-control', 'no-store');
-  // الداتابيز هي مصدر الحقيقة؛ الجلسة بديل بس لو الداتابيز مش راجعة
-  if (fromDb && s) s.profile = Object.assign({}, s.profile || {}, fromDb);
+  // الداتابيز هي مصدر الحقيقة. الجلسة بتستخدم بس لو الداتابيز مش راجعة (مش متاحة أو وقعت)
   const base = fromDb || (s && s.profile) || null;
-  res.json({ ok: true, profile: base, source: fromDb ? 'db' : (s && s.profile ? 'session' : 'none') });
+  if (fromDb && s) s.profile = Object.assign({}, s.profile || {}, fromDb);
+  res.json({ ok: true, profile: base && Object.keys(base).length ? base : null, source: fromDb ? 'db' : (s && s.profile ? 'session' : 'none') });
 });
 
 app.post('/api/profile', async (req, res) => {
@@ -1319,7 +1366,9 @@ app.post('/api/profile', async (req, res) => {
   const username = clean(req.body && req.body.username).slice(0, 24);
   const bio = clean(req.body && req.body.bio).slice(0, 160);
   const interests = clean(req.body && req.body.interests).slice(0, 120);
-  const avatar = clean(req.body && req.body.avatar).slice(0, 8);
+  const avatarIn = clean(req.body && req.body.avatar).slice(0, 40);
+  const prevProf = (await db.getProfile(sid)) || {};
+  const avatar = avatarIn || prevProf.avatar || '';
   const privacy = (req.body && req.body.privacy) === 'anonymous' ? 'anonymous' : 'public';
   if (username && !/^[\p{L}\p{N} _.-]{2,24}$/u.test(username)) {
     return res.status(400).json({ error: 'bad_username', text: 'الاسم لازم حروف أو أرقام من غير رموز غريبة' });
@@ -1328,9 +1377,8 @@ app.post('/api/profile', async (req, res) => {
   if (s) s.profile = profile;
   const saved = await db.saveProfile(sid, profile);
   if (!saved && db.isReady()) {
-    // الداتابيز موجودة والكتابة فشلت: نقول بصراحة بدل ما نوهم المستخدم إنه اتحفظ
     if (s) s.profile = Object.assign({}, s.profile || {}, profile);
-    return res.status(503).json({ ok: false, error: 'not_saved', text: 'الملف ما اتحفظش — جرب تاني', profile });
+    return res.status(503).json({ ok: false, error: 'not_saved', text: 'الملف ما اتحفظش في الداتابيز — جرب تاني', profile });
   }
   const out = saved || profile;
   if (s) s.profile = Object.assign({}, s.profile || {}, out);

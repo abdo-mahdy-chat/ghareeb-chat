@@ -450,10 +450,35 @@ async function deleteCommunityMessage(id) {
 }
 
 async function getProfile(sid) {
+  if (!ok) return mem.profiles.get(sid) || null;
   const r = await q('select username, bio, interests, avatar, privacy from profiles where sid=$1', [sid]);
   return r && r.rows[0] ? r.rows[0] : null;
 }
+async function getPublicProfile(sid) {
+  if (!ok) return mem.profiles.get(sid) || null;
+  const r = await q('select username, bio, avatar, cover, verified from profiles where sid=$1', [sid]);
+  return r && r.rows[0] ? r.rows[0] : null;
+}
+
+async function setProfileMedia(sid, kind, value) {
+  const col = kind === 'cover' ? 'cover' : 'avatar';
+  if (!ok) {
+    const cur = mem.profiles.get(sid) || { username: null, bio: null, interests: null, avatar: null, cover: null, privacy: 'public' };
+    cur[col] = value;
+    mem.profiles.set(sid, cur);
+    return true;
+  }
+  const r = await q(`insert into profiles(sid, ${col}) values ($1,$2)
+    on conflict (sid) do update set ${col} = excluded.${col}, updated_at = now()`, [sid, value]);
+  return Boolean(r);
+}
+
 async function saveProfile(sid, p) {
+  if (!ok) {
+    const cur = mem.profiles.get(sid) || {};
+    mem.profiles.set(sid, { ...cur, ...p });
+    return mem.profiles.get(sid);
+  }
   const r = await q(`insert into profiles(sid, username, bio, interests, avatar, privacy) values ($1,$2,$3,$4,$5,$6)
      on conflict (sid) do update set username=excluded.username, bio=excluded.bio, interests=excluded.interests,
        avatar=excluded.avatar, privacy=excluded.privacy, updated_at=now() returning *`,
@@ -504,6 +529,7 @@ async function removePushSub(endpoint) {
 /* ============ مخزن احتياطي في الذاكرة (لو الداتابيز مش متاحة) ============ */
 const memRoomsLocal = new Map();
 const mem = {
+  profiles: new Map(),
   posts: [], pid: 0,
   likes: new Set(), saves: new Set(), comments: [], cid: 0,
   notifs: [], nid: 0, points: [], badges: new Set(),
@@ -512,16 +538,18 @@ const mem = {
 function memPostRow(p, sid) {
   return {
     id: p.id, sid: p.sid, body: p.body, image: p.image, community: p.community, created_at: p.created_at,
-    username: p.username || null, avatar: null, verified: false,
+    username: p.username || (mem.profiles.get(p.sid) || {}).username || null,
+    avatar: (mem.profiles.get(p.sid) || {}).avatar || null,
+    verified: Boolean((mem.profiles.get(p.sid) || {}).verified),
     likes: mem.posts.length && mem.posts.filter(x => x.id === p.id).length ? [...mem.likes].filter(k => k.startsWith(p.id + ':')).length : 0,
     comments: mem.comments.filter(c => c.post_id === p.id).length,
     liked: mem.likes.has(p.id + ':' + (sid || '')),
     saved: mem.saves.has(p.id + ':' + (sid || ''))
   };
 }
-function memListPosts(sid, limit, community) {
+function memListPosts(sid, limit, community, userSid) {
   return mem.posts
-    .filter(p => !p.deleted && (!community || p.community === community))
+    .filter(p => !p.deleted && (!community || p.community === community) && (!userSid || p.sid === userSid))
     .slice()
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
     .slice(0, limit || 20)
@@ -555,8 +583,8 @@ async function createPost(sid, body, image, community) {
   return r ? r.rows[0] : null;
 }
 
-async function listPosts(sid, limit, community) {
-  if (!ok) return memListPosts(sid, limit, community);
+async function listPosts(sid, limit, community, userSid) {
+  if (!ok) return memListPosts(sid, limit, community, userSid);
   const r = await q(`select p.id, p.sid, p.body, p.image, p.community, p.created_at,
       pr.username, pr.avatar, pr.verified,
       (select count(*) from post_likes l where l.post_id = p.id)::int as likes,
@@ -564,9 +592,10 @@ async function listPosts(sid, limit, community) {
       exists(select 1 from post_likes l where l.post_id = p.id and l.sid = $1) as liked,
       exists(select 1 from post_saves s where s.post_id = p.id and s.sid = $1) as saved
     from posts p left join profiles pr on pr.sid = p.sid
-    where coalesce(p.deleted,false) = false ${community ? 'and p.community = $3' : ''}
+    where coalesce(p.deleted,false) = false ${community ? 'and p.community = $3' : ''} ${userSid ? 'and p.sid = $' + (community ? '4' : '3') : ''}
     order by p.created_at desc limit $2`,
-    community ? [sid || '', limit || 20, community] : [sid || '', limit || 20]);
+    community ? (userSid ? [sid || '', limit || 20, community, userSid] : [sid || '', limit || 20, community])
+              : (userSid ? [sid || '', limit || 20, userSid] : [sid || '', limit || 20]));
   return r ? r.rows : null;
 }
 
@@ -827,6 +856,6 @@ async function createTicket(sid, subject, body) {
   return r ? r.rows[0] : null;
 }
 
-module.exports = { listDeletedPosts, restorePost, analyticsSummary, moderationLog, listTickets, allTickets, inviteStats, ensureInvite, bumpInvite, setCommunityCover, createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+module.exports = { getPublicProfile, setProfileMedia, listDeletedPosts, restorePost, analyticsSummary, moderationLog, listTickets, allTickets, inviteStats, ensureInvite, bumpInvite, setCommunityCover, createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, createCommunity, communityExists, requestJoin, listRequests, approveRequest, communityInfo, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, hideCommunityMessage, deleteCommunityMessageForAll, isReady: () => ok };
