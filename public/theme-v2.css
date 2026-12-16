@@ -263,3 +263,10 @@ h1,h2,h3{letter-spacing:0}
   #screen-community .composer{margin-bottom:0}
 }
 #screen-community .room-empty{display:grid;place-items:center;height:100%;color:var(--dim);font-size:15px;text-align:center;padding:20px}
+
+/* شريط كتابة الغرفة: يفضل جوه الشاشة على الموبايل الضيق */
+@media (max-width:420px){
+  #screen-community .composer{gap:4px;padding-inline:6px}
+  #screen-community .composer .btn{min-width:34px;padding:8px 5px;font-size:13px;flex:0 0 auto}
+  #screen-community .composer input{font-size:15px;padding:8px 8px;min-width:0}
+}
