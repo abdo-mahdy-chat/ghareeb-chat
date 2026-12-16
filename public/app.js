@@ -1833,6 +1833,34 @@ function navGo(key) {
 document.querySelectorAll('[data-nav]').forEach(btn => {
   btn.addEventListener('click', () => navGo(btn.dataset.nav));
 });
+
+/* ===== درج القائمة (موبايل) ===== */
+(function initDrawer() {
+  const menuBtn = document.getElementById('btnMenu');
+  const drawer = document.getElementById('drawer-menu');
+  const holder = document.getElementById('drawerNav');
+  if (!menuBtn || !drawer || !holder) return;
+  document.querySelectorAll('.side-nav .side-card .nav-item').forEach(src => {
+    const c = src.cloneNode(true);
+    c.removeAttribute('id');
+    holder.appendChild(c);
+  });
+  menuBtn.onclick = () => {
+    openModal('#drawer-menu');
+    menuBtn.setAttribute('aria-expanded', 'true');
+  };
+  // الإغلاق بالسكريم أو ✕ بيتعامل معاه الهاندلر العام [data-close] (مرة واحدة بس)
+  drawer.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-nav]');
+    if (!item) return;
+    const key = item.dataset.nav;
+    drawer.classList.remove('on');
+    menuBtn.setAttribute('aria-expanded', 'false');
+    // نستبدل حالة الدرج بحالة الشاشة الجديدة بدل ما نعمل history.back (كان بيعمل تنقل مكرر)
+    try { history.replaceState({ v: key, m: null }, ''); } catch (_) {}
+    navGo(key);
+  });
+})();
 const sideJoin = $('#sideJoin');
 if (sideJoin) sideJoin.onclick = () => { show('home'); pageScrollTo(0); };
 
