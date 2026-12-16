@@ -23,7 +23,7 @@ app.use(async (req, res, next) => {
   try {
     if (req.path === '/api/session') return next();
     const t = (req.body && req.body.token) || (req.query && req.query.token);
-    if (!t || tokens.has(t)) return next();
+    if (!validToken(t) || tokens.has(t)) return next();
     const ua = String(req.headers['user-agent'] || '');
     if (isBotUa(ua)) return next();
     let row = null;
@@ -667,6 +667,10 @@ app.get('/api/session', (req, res) => {
   res.json({ token: s.token, state: stateOf(s) });
 });
 
+function validToken(t) {
+  return typeof t === 'string' && /^[a-f0-9]{16,64}$/i.test(t);
+}
+
 function sidFromToken(req) {
   const cands = [
     (req.body && req.body.token),
@@ -674,7 +678,7 @@ function sidFromToken(req) {
     req.headers['x-ghareeb-token'],
     req.headers['x-ghareeb-session']
   ];
-  for (const c of cands) { if (c && tokens.has(c)) return tokens.get(c); }
+  for (const c of cands) { if (validToken(c) && tokens.has(c)) return tokens.get(c); }
   return null;
 }
 
@@ -1301,7 +1305,10 @@ app.get('/api/profile', async (req, res) => {
   const s = sessions.get(sid);
   const fromDb = await db.getProfile(sid);
   res.set('cache-control', 'no-store');
-  res.json({ ok: true, profile: fromDb || (s && s.profile) || null });
+  // الداتابيز هي مصدر الحقيقة؛ الجلسة بديل بس لو الداتابيز مش راجعة
+  if (fromDb && s) s.profile = Object.assign({}, s.profile || {}, fromDb);
+  const base = fromDb || (s && s.profile) || null;
+  res.json({ ok: true, profile: base, source: fromDb ? 'db' : (s && s.profile ? 'session' : 'none') });
 });
 
 app.post('/api/profile', async (req, res) => {
@@ -1320,7 +1327,14 @@ app.post('/api/profile', async (req, res) => {
   const profile = { username, bio, interests, avatar, privacy };
   if (s) s.profile = profile;
   const saved = await db.saveProfile(sid, profile);
-  res.json({ ok: true, profile: saved || profile, persistent: Boolean(saved) });
+  if (!saved && db.isReady()) {
+    // الداتابيز موجودة والكتابة فشلت: نقول بصراحة بدل ما نوهم المستخدم إنه اتحفظ
+    if (s) s.profile = Object.assign({}, s.profile || {}, profile);
+    return res.status(503).json({ ok: false, error: 'not_saved', text: 'الملف ما اتحفظش — جرب تاني', profile });
+  }
+  const out = saved || profile;
+  if (s) s.profile = Object.assign({}, s.profile || {}, out);
+  res.json({ ok: true, profile: out, persistent: Boolean(saved) });
 });
 
 app.get('/api/stats', async (req, res) => {

@@ -3,7 +3,16 @@
 const $ = sel => document.querySelector(sel);
 const $$ = sel => [...document.querySelectorAll(sel)];
 
-let token = localStorage.getItem('rc_token') || null;
+let token = (function () {
+  try {
+    const t = localStorage.getItem('rc_token');
+    if (!t || t === 'undefined' || t === 'null' || !/^[a-f0-9]{16,64}$/i.test(t)) {
+      if (t) localStorage.removeItem('rc_token');
+      return null;
+    }
+    return t;
+  } catch (_) { return null; }
+})();
 let csrf = localStorage.getItem('rc_csrf') || '';
 
 /* كل طلبات الكتابة بتبعت توكن CSRF تلقائيًا */
@@ -320,8 +329,14 @@ async function boot() {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ token, invite, page: true })
   });
-  const data = await res.json();
-  token = data.token;
+  const data = await res.json().catch(() => ({}));
+  if (!data || !data.token) {
+    // ممنوع نخزّن توكن فاضي — كان بيخلي الاسم والصور تضيع بعد أي تحديث
+    try { localStorage.removeItem('rc_token'); } catch (_) {}
+    toast('مش قادر أبدأ جلسة — اعمل تحديث للصفحة');
+    return;
+  }
+  token = String(data.token);
   localStorage.setItem('rc_token', token);
   if (data.csrf) { csrf = data.csrf; localStorage.setItem('rc_csrf', csrf); }
   state = data.state;
@@ -1488,9 +1503,10 @@ $('#pfSave').onclick = async () => {
   try {
     const r = await fetch('/api/profile', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const d = await r.json();
-    if (!r.ok) { toast(d.text || 'مش عارف أحفظ الملف'); return; }
+    if (!r.ok || d.ok === false) { toast(d.text || 'الملف ما اتحفظش — جرب تاني'); return; }
     closeModals();
     paintMeAvatar(d.profile || body);
+    try { if (typeof loadProfilePage === 'function') loadProfilePage(); } catch (_) {}
     toast('الملف اتحفظ');
   } catch (_) { toast('مش عارف أحفظ الملف دلوقتي'); }
 };
