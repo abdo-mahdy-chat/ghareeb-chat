@@ -2081,8 +2081,8 @@ async function loadProfilePage(sid) {
     $('#profName').textContent = name;
     $('#profUser').textContent = uname
       ? '@' + uname.replace(/\s+/g, '')
-      : (other ? 'من غير يوزر' : 'لسه مفيش يوزر — ضيفه من «تعديل»');
-    $('#profBio').textContent = p.bio || (other ? 'مفيش نبذة.' : 'مفيش نبذة لسه — ضيفها من «تعديل».');
+      : (other ? 'من غير يوزر' : 'لسه مفيش يوزر');
+    $('#profBio').textContent = p.bio || (other ? 'مفيش نبذة' : 'لسه مفيش نبذة');
     const editBtn = $('#profEdit');
     if (editBtn) editBtn.style.display = other ? 'none' : '';
     const titleEl = document.querySelector('#screen-profile-page .chatbar .who span');
