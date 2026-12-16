@@ -363,6 +363,7 @@ function onEvent(m) {
   switch (m.type) {
     case 'ready':
       if (m.sessionId) mySid = m.sessionId;
+      if (m.state && m.state.displayName) window.__displayName = m.state.displayName;
       if (typeof m.online === 'number') { $('#onlineCount').textContent = m.online; $('#queueOnline').textContent = m.online; }
       state = m.state;
       renderState();
@@ -1454,9 +1455,21 @@ $('#commForm').addEventListener('submit', e => {
 function paintMeAvatar(profile) {
   const el = $('#btnProfileTop');
   if (!el) return;
-  const name = profile && profile.username ? profile.username.trim() : '';
-  el.textContent = (profile && profile.avatar) || (name ? name[0] : 'أ');
+  const name = profile && profile.username ? String(profile.username).trim() : '';
+  const av = profile && profile.avatar ? String(profile.avatar) : '';
+  if (av.startsWith('img:')) {
+    el.textContent = '';
+    el.style.backgroundImage = 'url(/media/' + av.slice(4) + ')';
+    el.style.backgroundSize = 'cover';
+    el.style.backgroundPosition = 'center';
+    el.style.color = 'transparent';
+  } else {
+    el.style.backgroundImage = '';
+    el.style.color = '';
+    el.textContent = (av && !av.startsWith('img:')) ? av : (name ? name[0] : 'أ');
+  }
   el.title = name ? 'ملفي: ' + name : 'ملفي الشخصي';
+  window.__meProfile = profile || null;
 }
 
 $('#btnProfileTop').onclick = () => navGo('profile');
@@ -1960,10 +1973,12 @@ async function loadProfilePage() {
     const p = (await pRes.json().catch(() => ({}))).profile || {};
     const pts = await ptsRes.json().catch(() => ({}));
     const mine = (await postsRes.json().catch(() => ({}))).posts || [];
-    const name = p.username || 'غريب';
+    const uname = (p.username || '').trim();
+    const name = uname || (window.__displayName || 'حسابي');
     $('#profName').textContent = name;
-    $('#profUser').textContent = '@' + (p.username ? p.username.replace(/\s+/g, '') : 'ghareeb');
+    $('#profUser').textContent = uname ? '@' + uname.replace(/\s+/g, '') : 'لسه مفيش يوزر — ضيفه من «تعديل»';
     $('#profBio').textContent = p.bio || 'مفيش نبذة لسه — ضيفها من «تعديل».';
+    paintMeAvatar(p);
     const av = p.avatar || '';
     if (String(av).startsWith('img:')) {
       $('#profAv').textContent = '';

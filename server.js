@@ -368,6 +368,8 @@ function createSession(country, inviteCode) {
 
 function stateOf(s) {
   return {
+    displayName: displayName(s),
+    avatar: (s.profile && s.profile.avatar) || null,
     credits: s.credits,
     freeMatches: s.freeMatches,
     city: s.city,
