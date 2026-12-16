@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>غريب — GHAREEB CHAT</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/theme-v2.css">
 <link rel="manifest" href="/manifest.json">
-<meta name="theme-color" content="#B8323C">
+<meta name="theme-color" content="#070C0A">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -36,6 +37,24 @@
     </div>
   </header>
 
+  <div class="shell">
+    <nav class="side-nav" aria-label="القائمة الرئيسية">
+      <div class="side-card">
+      <button class="nav-item" data-nav="home"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg><span>الرئيسية</span></button>
+      <button class="nav-item" data-nav="communities"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c0-3.6 2.9-5.6 6.5-5.6s6.5 2 6.5 5.6"/><path d="M17 11a3 3 0 1 0 0-6"/><path d="M18 20c0-2.6-1-4.3-2.6-5"/></svg><span>المجتمعات</span></button>
+      <button class="nav-item" data-nav="rooms"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/></svg><span>الغرف</span></button>
+      <button class="nav-item" data-nav="posts"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2l14 5V6L3 11z"/><path d="M17 9a3 3 0 0 1 0 6"/></svg><span>المنشورات</span></button>
+      <button class="nav-item" data-nav="leaders"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18h18l-2-9-4.5 3L12 6 9.5 12 5 9z"/></svg><span>المتصدرون</span></button>
+      <button class="nav-item" data-nav="events"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg><span>الفعاليات</span></button>
+      <button class="nav-item" data-nav="help"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 3.6 2.4c-.7.3-1.1 1-1.1 1.8"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg><span>المساعدة</span></button>
+      <hr>
+      <button class="nav-item" data-nav="settings"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/></svg><span>الإعدادات</span></button>
+      <button class="nav-item" data-nav="privacy"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/></svg><span>الخصوصية</span></button>
+      <button class="nav-item" data-nav="logout"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h9"/></svg><span>خروج</span></button>
+      </div>
+      <div class="join-card"><b>🚀 كن جزءًا من مجتمع غريب</b><span style="font-size:13px;color:var(--dim)">اكتشف… تواصل… شارك</span><button class="btn primary" style="margin-top:10px;width:100%" id="sideJoin">انضم الآن</button></div>
+    </nav>
+    <div class="main-col">
   <main>
 
     <!-- ============ home ============ -->
@@ -225,6 +244,37 @@
     </section>
 
   </main>
+    </div>
+    <aside class="rail" aria-label="معلومات سريعة">
+      <div class="rail-card">
+        <h3>📊 معلومات سريعة</h3>
+        <div class="rail-row"><span>أعضاء الموقع</span><b id="railMembers">0</b></div>
+        <div class="rail-row"><span>المجتمعات</span><b id="railCommunities">0</b></div>
+        <div class="rail-row"><span>الغرف النشطة</span><b id="railRooms">0</b></div>
+        <div class="rail-row"><span>المتصلون الآن</span><b id="railOnline">0</b></div>
+      </div>
+      <div class="rail-card">
+        <h3>🏆 لوحة المتصدرين</h3>
+        <div id="railLeaders"><p class="tiny" style="margin:6px 0">لسه مفيش متصدرين — النقاط بتبدأ مع أول مشاركة.</p></div>
+      </div>
+      <div class="rail-card">
+        <h3>🔥 المجتمعات الرائجة</h3>
+        <div id="railTrending"><p class="tiny" style="margin:6px 0">—</p></div>
+      </div>
+      <div class="rail-card">
+        <h3>🔌 حالة الاتصال</h3>
+        <div class="rail-conn"><span class="online-dot" id="railDot"></span><span id="railConn">متصل</span></div>
+      </div>
+    </aside>
+  </div>
+
+  <nav class="bottom-nav" aria-label="تنقل سريع">
+    <button data-nav="home" class="on"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg><span>الرئيسية</span></button>
+    <button data-nav="communities"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c0-3.6 2.9-5.6 6.5-5.6s6.5 2 6.5 5.6"/><path d="M17 11a3 3 0 1 0 0-6"/><path d="M18 20c0-2.6-1-4.3-2.6-5"/></svg><span>المجتمعات</span></button>
+    <button data-nav="posts"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2l14 5V6L3 11z"/><path d="M17 9a3 3 0 0 1 0 6"/></svg><span>المنشورات</span></button>
+    <button data-nav="settings"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/></svg><span>إعداداتي</span></button>
+  </nav>
+
 
   <!-- ============ modals ============ -->
   <div class="modal" id="modal-report">

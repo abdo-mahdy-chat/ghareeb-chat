@@ -1,0 +1,135 @@
+/* ===== GHAREEB CHAT — الهوية الجديدة (أخضر زمردي على أسود) ===== */
+:root{
+  --bg:#070C0A;
+  --bg2:#0B120F;
+  --card:#101A15;
+  --card2:#16241D;
+  --line:rgba(46,212,122,.16);
+  --txt:#EAF6EF;
+  --dim:#8FA79A;
+  --acc:#2ED47A;
+  --acc2:#159A57;
+  --danger:#E5484D;
+  --warn:#E5B93C;
+  --radius:18px;
+  --glow:0 0 0 1px rgba(46,212,122,.18), 0 10px 30px rgba(0,0,0,.45);
+}
+body{background:
+  radial-gradient(900px 420px at 80% -10%, rgba(46,212,122,.10), transparent 60%),
+  radial-gradient(700px 360px at 0% 0%, rgba(46,212,122,.06), transparent 55%),
+  var(--bg);
+}
+#app{max-width:none;margin:0}
+
+/* ===== الإطار: توب بار + سايدبار + محتوى + عمود يمين ===== */
+.shell{display:grid;grid-template-columns:1fr;gap:18px;max-width:1360px;margin:0 auto;padding:0 14px 90px}
+@media (min-width:1024px){
+  .shell{grid-template-columns:250px minmax(0,1fr) 300px;align-items:start;padding-bottom:24px}
+  .rail{display:block}
+  .side-nav{display:block}
+  .bottom-nav{display:none}
+  #app>header.topbar{max-width:1360px;margin:0 auto;border-radius:0 0 18px 18px}
+}
+@media (max-width:1023px){
+  .rail{display:none}
+  .side-nav{display:none}
+}
+
+/* توب بار */
+#app>header.topbar{
+  background:rgba(7,12,10,.86);
+  border-bottom:1px solid var(--line);
+  padding:10px 16px;
+}
+.brand .brand-dot{background:var(--acc);box-shadow:0 0 12px rgba(46,212,122,.7)}
+.brand .site-name{font-weight:800;letter-spacing:.5px}
+.credit .credit-mark{background:var(--acc);color:#04140C}
+.credit .credit-txt b{color:var(--acc)}
+
+/* سايدبار */
+.side-nav{position:sticky;top:78px;align-self:start}
+.side-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px}
+.side-nav a,.side-nav button.nav-item{
+  display:flex;align-items:center;gap:10px;width:100%;
+  padding:11px 12px;border-radius:12px;color:var(--txt);text-decoration:none;
+  font-weight:700;font-size:16px;background:none;border:0;cursor:pointer;text-align:start;
+}
+.side-nav a:hover,.side-nav button.nav-item:hover{background:rgba(46,212,122,.08)}
+.side-nav .nav-item.on{background:linear-gradient(90deg, rgba(46,212,122,.22), rgba(46,212,122,.06));color:#D9FFE9;box-shadow:inset 0 0 0 1px rgba(46,212,122,.25)}
+.side-nav .nav-ico{width:22px;height:22px;flex:0 0 22px;color:var(--acc)}
+.side-nav hr{border:0;border-top:1px solid var(--line);margin:8px 4px}
+.join-card{margin-top:12px;background:linear-gradient(160deg, rgba(46,212,122,.16), rgba(16,26,21,.9));border:1px solid var(--line);border-radius:var(--radius);padding:14px;text-align:center}
+.join-card b{display:block;font-size:15px;margin-bottom:8px}
+
+/* عمود يمين */
+.rail-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin-bottom:14px}
+.rail-card h3{margin:0 0 10px;font-size:17px;display:flex;align-items:center;gap:8px}
+.rail-row{display:flex;align-items:center;justify-content:space-between;padding:7px 0;font-size:15px;color:var(--dim)}
+.rail-row b{color:var(--txt);font-size:17px}
+.rail-conn{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--acc)}
+
+/* أزرار وكروت بالهوية */
+.btn.primary{background:linear-gradient(180deg,#3BE68A,#1FB768);color:#04140C;border:0;font-weight:800}
+.btn.primary:hover{filter:brightness(1.05)}
+.btn.ghost{background:rgba(46,212,122,.06);border:1px solid var(--line);color:var(--txt)}
+.card,.comm-card,.chat-row,.how,.msg,.pfield input,.pfield select,.composer input{
+  border-color:var(--line)!important;
+}
+.comm-card,.how,.chat-row{background:var(--card)}
+.msg.me .msg-body{background:linear-gradient(180deg,#25C06B,#1AA35A)!important;color:#04140C!important}
+.msg.me .msg-meta{color:#9BE7BE!important}
+h1,h2,h3{letter-spacing:0}
+.pill,.btn.small{border-color:var(--line)}
+
+/* هيرو الرئيسية */
+.hero{
+  position:relative;border-radius:22px;overflow:hidden;margin:14px 0 18px;
+  border:1px solid var(--line);background:
+    radial-gradient(600px 240px at 70% 0%, rgba(46,212,122,.35), transparent 60%),
+    linear-gradient(140deg,#0A1A12,#0B2A1B 55%,#082016);
+  min-height:210px;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:26px 22px;
+}
+.hero h1{margin:0;font-size:clamp(24px,4.4vw,40px);font-weight:900;line-height:1.2}
+.hero h1 span{color:var(--acc)}
+.hero p{margin:0;color:#C6E6D4;font-size:clamp(14px,2vw,18px)}
+.hero .hero-cta{align-self:flex-start;margin-top:10px;padding:12px 22px;border-radius:14px}
+.hero-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 16px}
+.hero-stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center}
+.hero-stat b{display:block;font-size:19px;color:var(--acc)}
+.hero-stat span{font-size:12px;color:var(--dim)}
+
+/* شريط سفلي للموبايل */
+.bottom-nav{
+  position:fixed;inset-inline:0;bottom:0;z-index:45;display:flex;justify-content:space-around;
+  background:rgba(7,12,10,.96);border-top:1px solid var(--line);padding:8px 4px calc(8px + env(safe-area-inset-bottom));
+}
+.bottom-nav button{background:none;border:0;color:var(--dim);display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:700;cursor:pointer;flex:1}
+.bottom-nav button.on{color:var(--acc)}
+.bottom-nav .nav-ico{width:22px;height:22px}
+
+/* فلاتر */
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px}
+.chip{white-space:nowrap;padding:8px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--txt);font-weight:700;font-size:14px;cursor:pointer}
+.chip.on{background:var(--acc);color:#04140C;border-color:transparent}
+
+@media (min-width:1024px){ .bottom-nav{display:none!important} .side-nav{display:block!important} .rail{display:block!important} }
+@media (max-width:1023px){ .side-nav,.rail{display:none!important} .bottom-nav{display:flex!important} }
+
+/* ترتيب الأعمدة: السايدبار شمال (آخر عمود في RTL) والعمود الجانبي يمين */
+@media (min-width:1024px){
+  .shell{grid-template-columns:300px minmax(0,1fr) 250px}
+  .side-nav{grid-column:1;grid-row:1}
+  .main-col{grid-column:2;grid-row:1;min-width:0}
+  .rail{grid-column:3;grid-row:1}
+}
+/* التوب بار ياخد العرض كله */
+#app>header.topbar{width:100%;max-width:none;box-sizing:border-box}
+
+/* تثبيت الترتيب: السايدبار على الشمال فعليًا، والعمود الجانبي على اليمين */
+@media (min-width:1024px){
+  .shell{direction:ltr;grid-template-columns:250px minmax(0,1fr) 300px}
+  .shell > *{direction:rtl}
+  .side-nav{grid-column:1}
+  .main-col{grid-column:2}
+  .rail{grid-column:3}
+}

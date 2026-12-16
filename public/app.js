@@ -1704,3 +1704,60 @@ $('#commStickers') && ($('#commStickers').onclick = () => {
   if (!currentCommunity) return;
   stickerPanel(name => wsSend({ type: 'communityMsg', id: currentCommunity, text: '', sticker: name }));
 });
+
+
+/* ---------- إطار التصميم الجديد: سايدبار + شريط سفلي + عمود يمين ---------- */
+function setNavActive(key) {
+  document.querySelectorAll('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === key));
+}
+
+function navGo(key) {
+  switch (key) {
+    case 'home': show('home'); pageScrollTo(0); break;
+    case 'communities':
+    case 'rooms': {
+      show('home');
+      const sec = $('#commSection');
+      if (sec) pageScrollTo(sec.getBoundingClientRect().top + pageScrollY() - 70);
+      break;
+    }
+    case 'posts':
+    case 'leaders':
+    case 'events':
+      toast('قريبًا — بنجهّزه');
+      return;
+    case 'help': location.href = '/how'; return;
+    case 'privacy': location.href = '/privacy'; return;
+    case 'settings': $('#btnProfile') && $('#btnProfile').click(); break;
+    case 'logout':
+      try { localStorage.removeItem('rc_token'); } catch (_) {}
+      location.reload();
+      return;
+  }
+  setNavActive(key);
+}
+
+document.querySelectorAll('[data-nav]').forEach(btn => {
+  btn.addEventListener('click', () => navGo(btn.dataset.nav));
+});
+const sideJoin = $('#sideJoin');
+if (sideJoin) sideJoin.onclick = () => { show('home'); pageScrollTo(0); };
+
+function railRefresh() {
+  fetch('/api/stats').then(r => r.json()).then(d => {
+    const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+    set('#railMembers', (d.visitors || 0).toLocaleString('ar-EG'));
+    set('#railOnline', (d.online || 0).toLocaleString('ar-EG'));
+    set('#railRooms', String((commCacheAll || []).filter(c => (c.online || 0) > 0).length));
+    set('#railCommunities', String((commCacheAll || []).length || 0));
+    const dot = $('#railDot'), conn = $('#railConn');
+    if (dot && conn) { const on = (d.online || 0) >= 0; dot.classList.toggle('off', !on); conn.textContent = on ? 'متصل' : 'غير متصل'; }
+    const trend = $('#railTrending');
+    if (trend) {
+      const list = (commCacheAll || []).slice().sort((a, b) => (b.members || 0) - (a.members || 0)).slice(0, 4);
+      trend.innerHTML = list.length ? list.map(c => `<div class="rail-row"><span>${c.icon || '💬'} ${c.name}</span><b>${(c.members || 0)}</b></div>`).join('') : '<p class="tiny" style="margin:6px 0">—</p>';
+    }
+  }).catch(() => {});
+}
+railRefresh();
+setInterval(railRefresh, 30000);
