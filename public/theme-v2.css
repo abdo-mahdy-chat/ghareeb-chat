@@ -209,3 +209,12 @@ h1,h2,h3{letter-spacing:0}
 #leadPeriod .chip{flex:0 0 auto;font-size:13px;padding:7px 12px}
 .lead-wrap,.notif-wrap,.ev-wrap,.search-wrap{box-sizing:border-box;width:100%;max-width:100%}
 .lead-item,.notif-item,.ev-card{max-width:100%;box-sizing:border-box}
+
+/* تصنيفات الرئيسية */
+.cats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px}
+@media (min-width:700px){.cats{grid-template-columns:repeat(6,1fr)}}
+.cat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;color:var(--txt);font:inherit}
+.cat:hover{border-color:rgba(46,212,122,.45)}
+.cat-ico{font-size:24px}
+.cat b{font-size:14px}
+.cat i{font-size:11px;color:var(--dim);font-style:normal}

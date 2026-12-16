@@ -2097,3 +2097,39 @@ async function refreshNotifBadge() {
   } catch (_) {}
 }
 if (token) { setTimeout(refreshNotifBadge, 2500); setInterval(refreshNotifBadge, 60000); }
+
+
+/* ================= الرئيسية الجديدة ================= */
+function fillHomeStats(d) {
+  const set = (id, v) => { const el = $(id); if (el) el.textContent = (v == null ? 0 : Number(v)).toLocaleString('ar-EG'); };
+  set('#statVisitors', d.visitors);
+  set('#statOnline', d.online);
+  set('#statMessages', d.messages);
+  set('#statCommunities', (commCacheAll || []).length);
+  set('#statQueue', d.queue);
+  set('#statMatches', d.matches);
+}
+async function refreshHomeStats() {
+  try {
+    const [s1, s2] = await Promise.all([
+      fetch('/api/stats').then(r => r.json()),
+      fetch('/api/communities?token=' + encodeURIComponent(token || '')).then(r => r.json())
+    ]);
+    if (s2 && s2.communities) commCacheAll = s2.communities;
+    fillHomeStats(s1 || {});
+  } catch (_) {}
+}
+refreshHomeStats();
+setInterval(refreshHomeStats, 30000);
+
+$('#btnStartHero') && ($('#btnStartHero').onclick = () => { const b = $('#btnStart'); if (b) b.click(); });
+document.querySelectorAll('#catGrid .cat').forEach(c => {
+  c.onclick = () => {
+    const cat = c.dataset.cat;
+    if (cat === 'posts') return navGo('posts');
+    if (cat === 'voice') return navGo('rooms');
+    show('home');
+    const sec = $('#commSection');
+    if (sec) pageScrollTo(sec.getBoundingClientRect().top + pageScrollY() - 70);
+  };
+});
