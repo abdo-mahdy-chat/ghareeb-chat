@@ -289,6 +289,24 @@
       <div class="chatbar"><div class="who"><input id="searchInput" class="search-input" placeholder="ابحث عن منشورات أو مجتمعات…" maxlength="60"></div></div>
       <div class="search-wrap"><div id="searchResults"></div></div>
     </section>
+
+    <!-- ============ المجتمعات ============ -->
+    <section id="screen-communities" class="screen">
+      <div class="chatbar">
+        <div class="who"><span>المجتمعات</span></div>
+        <button class="btn primary small" id="commCreateBtn">+ إنشاء مجتمع جديد</button>
+      </div>
+      <div class="comm-page">
+        <div class="chips" id="commFilters">
+          <button class="chip on" data-f="all">الكل</button>
+          <button class="chip" data-f="football">رياضة</button>
+          <button class="chip" data-f="games">ألعاب</button>
+          <button class="chip" data-f="tech">تقنية</button>
+          <button class="chip" data-f="general">عام</button>
+        </div>
+        <div class="comm-grid" id="commGrid"></div>
+      </div>
+    </section>
     <!-- ============ thread (محادثة محفوظة) ============ -->
     <section id="screen-thread" class="screen">
       <div class="chatbar">
@@ -401,6 +419,12 @@
       <div class="pfield"><label>اسم الغرفة</label><input id="nrName" maxlength="40" placeholder="مثال: غرفة الكورة والتحليل"></div>
       <div class="pfield"><label>إيموجي الغرفة (اختياري)</label><input id="nrIcon" maxlength="8" placeholder="⚽"></div>
       <div class="pfield"><label>وصف قصير (اختياري)</label><input id="nrDesc" maxlength="120" placeholder="عن إيه الغرفة؟"></div>
+      <div class="pfield"><label>طريقة الانضمام</label>
+        <select id="nrPrivacy">
+          <option value="open">مفتوح — أي حد ينضم على طول</option>
+          <option value="approval">بموافقة — أنا أقبل الطلبات</option>
+        </select>
+      </div>
       <p class="tiny" id="nrNote">الغرفة بتظهر لكل الناس في قايمة الغرف وبتفضل موجودة بعد أي إعادة تشغيل.</p>
       <div class="row">
         <button class="btn primary" id="nrCreate">اعمل الغرفة</button>

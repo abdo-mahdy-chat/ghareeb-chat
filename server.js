@@ -676,7 +676,7 @@ app.get('/api/communities', async (req, res) => {
   const fromDb = await db.listCommunities(sid);
   if (fromDb) {
     const rows = fromDb.filter(c => c.id !== 'design').map(c => ({
-      id: c.id, name: c.name, description: c.description, icon: c.icon,
+      id: c.id, name: c.name, description: c.description, icon: c.icon, cover: c.cover || null, privacy: c.privacy || 'open',
       members: Number(c.members), joined: Boolean(c.joined),
       online: communityOnlineCount(c.id),
       who: communityWho(c.id),
@@ -691,6 +691,43 @@ app.get('/api/communities', async (req, res) => {
   });
   for (const r of memRooms.values()) seedRows.push({ ...r, online: communityOnlineCount(r.id), who: communityWho(r.id) });
   res.json({ ok: true, persistent: false, communities: seedRows });
+});
+
+app.post('/api/communities/:id/request', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const id = String(req.params.id || '');
+  if (!roomKnown(id)) return res.status(404).json({ ok: false, error: 'not_found' });
+  const info = await db.communityInfo(id);
+  if (info && info.privacy === 'approval') {
+    await db.requestJoin(id, sid);
+    if (info.owner) await db.addNotification(info.owner, 'join_request', 'فيه طلب انضمام لمجتمعك', '/', sid);
+    return res.json({ ok: true, requested: true });
+  }
+  const members = await db.joinCommunity(id, sid);
+  res.json({ ok: true, joined: true, members: members == null ? 0 : Number(members) });
+});
+
+app.get('/api/communities/:id/requests', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const id = String(req.params.id || '');
+  const info = await db.communityInfo(id);
+  if (!info || info.owner !== sid) return res.status(403).json({ ok: false, error: 'forbidden' });
+  res.json({ ok: true, requests: (await db.listRequests(id)) || [] });
+});
+
+app.post('/api/communities/:id/approve', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const id = String(req.params.id || '');
+  const info = await db.communityInfo(id);
+  if (!info || info.owner !== sid) return res.status(403).json({ ok: false, error: 'forbidden' });
+  const target = String((req.body && req.body.sid) || '');
+  if (!target) return res.status(400).json({ ok: false, error: 'bad_sid' });
+  const members = await db.approveRequest(id, target);
+  await db.addNotification(target, 'join_approved', 'تم قبول انضمامك لمجتمع ' + (info.name || ''), '/', sid);
+  res.json({ ok: true, members: members == null ? 0 : Number(members) });
 });
 
 app.post('/api/communities/join', async (req, res) => {
@@ -710,6 +747,7 @@ app.post('/api/communities/create', async (req, res) => {
   const name = String((req.body && req.body.name) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
   const desc = String((req.body && req.body.description) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const icon = String((req.body && req.body.icon) || '💬').trim().slice(0, 8) || '💬';
+  const privacy = (req.body && req.body.privacy) === 'approval' ? 'approval' : 'open';
   if (name.length < 2) return res.status(400).json({ ok: false, error: 'bad_name' });
   const existing = await db.listCommunities(sid);
   const owned = (existing || []).filter(c => c.owner === sid).length;
@@ -717,7 +755,7 @@ app.post('/api/communities/create', async (req, res) => {
   const dup = (existing || []).some(c => String(c.name || '').trim() === name);
   if (dup) return res.status(400).json({ ok: false, error: 'dup_name' });
   const id = 'u-' + crypto.randomBytes(5).toString('hex');
-  const okCreate = await db.createCommunity(id, name, desc || 'غرفة من المستخدمين', icon, sid);
+  const okCreate = await db.createCommunity(id, name, desc || 'غرفة من المستخدمين', icon, sid, privacy);
   if (!okCreate) {
     if (db.isReady()) return res.status(500).json({ ok: false, error: 'db' });
     memRooms.set(id, { id, name, description: desc || 'غرفة من المستخدمين', icon, owner: sid, members: 0, joined: false });

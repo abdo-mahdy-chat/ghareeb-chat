@@ -210,6 +210,8 @@ async function migrate() {
     await pool.query(`alter table profiles add column if not exists cover text;`).catch(() => {});
     await pool.query(`alter table profiles add column if not exists verified boolean default false;`).catch(() => {});
     await pool.query(`alter table communities add column if not exists cover text;`).catch(() => {});
+    await pool.query(`alter table communities add column if not exists privacy text default 'open';`).catch(() => {});
+    await pool.query(`create table if not exists community_requests(community text, sid text, created_at timestamptz default now(), primary key(community, sid));`).catch(() => {});
     await pool.query(`insert into badges(id,name,icon,description,min_points) values
       ('newcomer','عضو جديد','🌱','أول مشاركة',0),
       ('active','عضو نشط','⚡','100 نقطة',100),
@@ -359,21 +361,46 @@ async function totals() {
 }
 
 async function listCommunities(sid) {
-  const r = await q(`select c.id, c.name, c.description, c.icon, c.owner,
+  const r = await q(`select c.id, c.name, c.description, c.icon, c.owner, c.cover, coalesce(c.privacy,'open') as privacy,
       (select count(*) from community_members m where m.community = c.id) as members,
       exists(select 1 from community_members m where m.community = c.id and m.sid = $1) as joined
     from communities c order by c.id`, [sid || '']);
   return r ? r.rows : null;
 }
-async function createCommunity(id, name, description, icon, ownerSid) {
-  const r = await q(`insert into communities(id, name, description, icon, owner) values ($1,$2,$3,$4,$5)
-     on conflict (id) do nothing returning id`, [id, name, description || '', icon || '💬', ownerSid || null]);
+async function createCommunity(id, name, description, icon, ownerSid, privacy) {
+  const r = await q(`insert into communities(id, name, description, icon, owner, privacy) values ($1,$2,$3,$4,$5,$6)
+     on conflict (id) do nothing returning id`, [id, name, description || '', icon || '💬', ownerSid || null, privacy || 'open']);
   return Boolean(r && r.rows && r.rows.length);
 }
 
 async function communityExists(id) {
   const r = await q('select 1 from communities where id = $1', [id]);
   return Boolean(r && r.rows && r.rows.length);
+}
+
+async function requestJoin(id, sid) {
+  if (!ok) return true;
+  const r = await q('insert into community_requests(community, sid) values ($1,$2) on conflict do nothing', [id, sid]);
+  return Boolean(r);
+}
+
+async function listRequests(id) {
+  if (!ok) return [];
+  const r = await q(`select r.sid, r.created_at, p.username, p.avatar from community_requests r
+    left join profiles p on p.sid = r.sid where r.community = $1 order by r.created_at asc limit 50`, [id]);
+  return r ? r.rows : null;
+}
+
+async function approveRequest(id, sid) {
+  if (!ok) return null;
+  await q('delete from community_requests where community = $1 and sid = $2', [id, sid]);
+  return joinCommunity(id, sid);
+}
+
+async function communityInfo(id) {
+  if (!ok) { const c = memRoomsLocal.get(id); return c || null; }
+  const r = await q('select id, name, description, icon, cover, owner, coalesce(privacy,\'open\') as privacy from communities where id = $1', [id]);
+  return r && r.rows[0] ? r.rows[0] : null;
 }
 
 async function joinCommunity(id, sid) {
@@ -475,6 +502,7 @@ async function removePushSub(endpoint) {
 }
 
 /* ============ مخزن احتياطي في الذاكرة (لو الداتابيز مش متاحة) ============ */
+const memRoomsLocal = new Map();
 const mem = {
   posts: [], pid: 0,
   likes: new Set(), saves: new Set(), comments: [], cid: 0,
@@ -726,5 +754,5 @@ async function createTicket(sid, subject, body) {
 }
 
 module.exports = { createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
-  listCommunities, createCommunity, communityExists, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
+  listCommunities, createCommunity, communityExists, requestJoin, listRequests, approveRequest, communityInfo, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, hideCommunityMessage, deleteCommunityMessageForAll, isReady: () => ok };

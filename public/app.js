@@ -1363,7 +1363,7 @@ if (nrCreate) nrCreate.onclick = async () => {
   try {
     const r = await fetch('/api/communities/create', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token, name, icon, description })
+      body: JSON.stringify({ token, name, icon, description, privacy: ($('#nrPrivacy') || {}).value || 'open' })
     });
     const d = await r.json().catch(() => null);
     if (r.ok && d && d.ok) {
@@ -1715,6 +1715,9 @@ function navGo(key) {
   switch (key) {
     case 'home': show('home'); pageScrollTo(0); break;
     case 'communities':
+      show('communities');
+      loadCommunitiesPage();
+      break;
     case 'rooms': {
       show('home');
       const sec = $('#commSection');
@@ -2132,4 +2135,69 @@ document.querySelectorAll('#catGrid .cat').forEach(c => {
     const sec = $('#commSection');
     if (sec) pageScrollTo(sec.getBoundingClientRect().top + pageScrollY() - 70);
   };
+});
+
+
+/* ================= شاشة المجتمعات ================= */
+let commFilter = 'all';
+
+function commCardEl(c) {
+  const el = document.createElement('div');
+  el.className = 'cm-card';
+  el.innerHTML = `
+    <div class="cm-cover"><span class="cm-ico"></span><span class="cm-lock"></span></div>
+    <div class="cm-body">
+      <div class="cm-name"><span class="nm"></span></div>
+      <div class="cm-desc"></div>
+      <div class="cm-meta"></div>
+      <div class="cm-actions">
+        <button class="btn primary small" data-act="join"></button>
+        <button class="btn ghost small" data-act="open">دخول</button>
+      </div>
+    </div>`;
+  el.querySelector('.cm-ico').textContent = c.icon || '💬';
+  el.querySelector('.cm-lock').textContent = c.privacy === 'approval' ? '🔒 بموافقة' : '🌐 مفتوح';
+  el.querySelector('.nm').textContent = c.name;
+  el.querySelector('.cm-desc').textContent = c.description || '';
+  el.querySelector('.cm-meta').textContent = (c.members || 0) + ' عضو · ' + (c.online || 0) + ' متصل';
+  const joinBtn = el.querySelector('[data-act="join"]');
+  joinBtn.textContent = c.joined ? 'عضو ✓' : (c.privacy === 'approval' ? 'اطلب انضمام' : 'انضم');
+  joinBtn.onclick = async () => {
+    const r = await fetch('/api/communities/' + encodeURIComponent(c.id) + '/request', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token })
+    });
+    const d = await r.json().catch(() => null);
+    if (d && d.ok) {
+      joinBtn.textContent = d.requested ? 'الطلب اتبعت' : 'عضو ✓';
+      toast(d.requested ? 'طلبك اتبعت لصاحب المجتمع' : 'انضممت للمجتمع');
+      loadCommunitiesPage();
+    }
+  };
+  el.querySelector('[data-act="open"]').onclick = () => openCommunity(c.id, c.name);
+  return el;
+}
+
+async function loadCommunitiesPage() {
+  const grid = $('#commGrid');
+  if (!grid) return;
+  const r = await fetch('/api/communities?token=' + encodeURIComponent(token || ''));
+  const d = await r.json().catch(() => null);
+  let list = (d && d.communities) || [];
+  commCacheAll = list;
+  if (commFilter !== 'all') list = list.filter(c => c.id === commFilter);
+  grid.innerHTML = '';
+  list.forEach(c => grid.appendChild(commCardEl(c)));
+  if (!list.length) grid.innerHTML = '<p class="tiny">مفيش مجتمعات هنا لسه — اعمل واحد جديد.</p>';
+}
+
+document.querySelectorAll('#commFilters .chip').forEach(ch => {
+  ch.onclick = () => {
+    document.querySelectorAll('#commFilters .chip').forEach(x => x.classList.toggle('on', x === ch));
+    commFilter = ch.dataset.f;
+    loadCommunitiesPage();
+  };
+});
+$('#commCreateBtn') && ($('#commCreateBtn').onclick = () => {
+  if (typeof navGo === 'function') navGo('home');
+  setTimeout(() => { const b = $('#btnNewRoom'); if (b) b.click(); }, 200);
 });
