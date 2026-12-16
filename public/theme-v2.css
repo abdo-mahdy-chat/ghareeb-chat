@@ -270,3 +270,16 @@ h1,h2,h3{letter-spacing:0}
   #screen-community .composer .btn{min-width:34px;padding:8px 5px;font-size:13px;flex:0 0 auto}
   #screen-community .composer input{font-size:15px;padding:8px 8px;min-width:0}
 }
+
+/* ترتيب صفحة البروفايل */
+.prof-wrap{padding-bottom:96px}
+.prof-cover{height:140px;border-radius:0 0 18px 18px}
+.prof-head{display:flex;gap:14px;padding:0 16px;margin-top:-42px;align-items:flex-end;text-align:start}
+.prof-av{width:84px;height:84px;flex:0 0 84px;font-size:32px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.prof-id{flex:1;min-width:0;padding-bottom:8px;text-align:start}
+.prof-id h3{margin:0;font-size:20px;text-align:start;line-height:1.3}
+.prof-user{color:var(--dim);font-size:13px;text-align:start}
+.prof-bio{font-size:14px;color:#C6E6D4;margin-top:4px;text-align:start}
+.prof-points{padding:16px 16px 10px;gap:10px}
+.prof-badges{padding:0 16px 12px}
+.prof-tab-body{padding:14px 16px 24px}

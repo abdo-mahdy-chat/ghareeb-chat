@@ -1190,6 +1190,28 @@ app.post('/api/block', async (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/profile/avatar', rateLimit('avatar', 10, 600000), async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const image = String((req.body && req.body.image) || '').slice(0, 64);
+  if (!image) return res.status(400).json({ ok: false, error: 'bad_image' });
+  await db.setProfileMedia(sid, 'avatar', 'img:' + image);
+  const s = sessions.get(sid);
+  if (s) { s.profile = s.profile || {}; s.profile.avatar = 'img:' + image; }
+  res.json({ ok: true, avatar: 'img:' + image });
+});
+
+app.post('/api/profile/cover', rateLimit('coverimg', 10, 600000), async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const image = String((req.body && req.body.image) || '').slice(0, 64);
+  if (!image) return res.status(400).json({ ok: false, error: 'bad_image' });
+  await db.setProfileMedia(sid, 'cover', image);
+  const s = sessions.get(sid);
+  if (s) { s.profile = s.profile || {}; s.profile.cover = image; }
+  res.json({ ok: true, cover: image });
+});
+
 app.post('/api/report', async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
@@ -1301,7 +1323,9 @@ app.get('/api/profile', async (req, res) => {
   const s = sessions.get(sid);
   const fromDb = await db.getProfile(sid);
   res.set('cache-control', 'no-store');
-  res.json({ ok: true, profile: fromDb || (s && s.profile) || null });
+  // دمج: الداتابيز أساس، وأي صورة اتحفظت في الجلسة (لو الداتابيز مش متاحة) بتغلب
+  const merged = Object.assign({}, fromDb || {}, (s && s.profile) || {});
+  res.json({ ok: true, profile: Object.keys(merged).length ? merged : null });
 });
 
 app.post('/api/profile', async (req, res) => {

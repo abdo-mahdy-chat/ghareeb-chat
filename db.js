@@ -453,6 +453,14 @@ async function getProfile(sid) {
   const r = await q('select username, bio, interests, avatar, privacy from profiles where sid=$1', [sid]);
   return r && r.rows[0] ? r.rows[0] : null;
 }
+async function setProfileMedia(sid, kind, value) {
+  const col = kind === 'cover' ? 'cover' : 'avatar';
+  if (!ok) return true;
+  const r = await q(`insert into profiles(sid, ${col}) values ($1,$2)
+    on conflict (sid) do update set ${col} = excluded.${col}, updated_at = now()`, [sid, value]);
+  return Boolean(r);
+}
+
 async function saveProfile(sid, p) {
   const r = await q(`insert into profiles(sid, username, bio, interests, avatar, privacy) values ($1,$2,$3,$4,$5,$6)
      on conflict (sid) do update set username=excluded.username, bio=excluded.bio, interests=excluded.interests,
@@ -827,6 +835,6 @@ async function createTicket(sid, subject, body) {
   return r ? r.rows[0] : null;
 }
 
-module.exports = { listDeletedPosts, restorePost, analyticsSummary, moderationLog, listTickets, allTickets, inviteStats, ensureInvite, bumpInvite, setCommunityCover, createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+module.exports = { setProfileMedia, listDeletedPosts, restorePost, analyticsSummary, moderationLog, listTickets, allTickets, inviteStats, ensureInvite, bumpInvite, setCommunityCover, createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, createCommunity, communityExists, requestJoin, listRequests, approveRequest, communityInfo, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, hideCommunityMessage, deleteCommunityMessageForAll, isReady: () => ok };

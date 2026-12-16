@@ -1964,7 +1964,23 @@ async function loadProfilePage() {
     $('#profName').textContent = name;
     $('#profUser').textContent = '@' + (p.username ? p.username.replace(/\s+/g, '') : 'ghareeb');
     $('#profBio').textContent = p.bio || 'مفيش نبذة لسه — ضيفها من «تعديل».';
-    $('#profAv').textContent = p.avatar || name.slice(0, 1);
+    const av = p.avatar || '';
+    if (String(av).startsWith('img:')) {
+      $('#profAv').textContent = '';
+      $('#profAv').style.backgroundImage = 'url(/media/' + av.slice(4) + ')';
+      $('#profAv').style.backgroundSize = 'cover';
+      $('#profAv').style.backgroundPosition = 'center';
+    } else {
+      $('#profAv').style.backgroundImage = '';
+      $('#profAv').textContent = av || name.slice(0, 1);
+    }
+    const cover = p.cover || '';
+    const coverEl = $('#profCover');
+    if (coverEl) {
+      coverEl.style.backgroundImage = cover ? 'url(/media/' + cover + ')' : '';
+      coverEl.style.backgroundSize = 'cover';
+      coverEl.style.backgroundPosition = 'center';
+    }
     $('#profPoints').textContent = pts.points || 0;
     $('#profLevel').textContent = pts.level || 'مبتدئ';
     $('#profPosts').textContent = mine.length;
@@ -2005,6 +2021,20 @@ document.querySelectorAll('#profTabs .tab').forEach(t => {
   };
 });
 $('#profEdit') && ($('#profEdit').onclick = () => $('#btnProfile') && $('#btnProfile').click());
+
+async function uploadProfileImage(kind) {
+  const id = await pickAndUploadImage();
+  if (!id) return;
+  const r = await fetch('/api/profile/' + kind, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token, image: id })
+  });
+  const d = await r.json().catch(() => null);
+  if (d && d.ok) { toast(kind === 'cover' ? 'الغلاف اتغير' : 'الصورة الشخصية اتغيرت'); loadProfilePage(); }
+  else toast('مش قادر أحفظ الصورة');
+}
+$('#pfAvatarUpload') && ($('#pfAvatarUpload').onclick = () => uploadProfileImage('avatar'));
+$('#pfCoverUpload') && ($('#pfCoverUpload').onclick = () => uploadProfileImage('cover'));
 
 /* ================= الإشعارات ================= */
 async function loadNotifications() {
@@ -2155,7 +2185,7 @@ async function refreshHomeStats() {
 refreshHomeStats();
 setInterval(refreshHomeStats, 30000);
 
-$('#btnStartHero') && ($('#btnStartHero').onclick = () => { const b = $('#btnStart'); if (b) b.click(); });
+
 document.querySelectorAll('#catGrid .cat').forEach(c => {
   c.onclick = () => {
     const cat = c.dataset.cat;
