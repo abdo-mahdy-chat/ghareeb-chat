@@ -518,6 +518,9 @@ async function refreshCustomRooms() {
   } catch (_) {}
 }
 const memRooms = new Map();   // احتياطي لو الداتابيز مش متاحة (تطوير محلي)
+function visibleFor(sid, bucket) {
+  return bucket.msgs.filter(x => !(x.hiddenFor && x.hiddenFor.has(sid)));
+}
 function roomKnown(id) {
   return COMMUNITY_SEED.some(c => c.id === id) || customRoomIds.has(id) || memRooms.has(id);
 }
@@ -1352,12 +1355,12 @@ function handle(s, m) {
       s.community = id;
       const bucket = communityBucket(id);
       bucket.members.add(s.id);
-      send(s.ws, { type: 'communityJoined', id, members: bucket.members.size, history: bucket.msgs.slice(-50) });
+      send(s.ws, { type: 'communityJoined', id, members: bucket.members.size, history: visibleFor(s.id, bucket).slice(-50) });
       send(s.ws, { type: 'voiceState', id, peers: voicePeers(id) });
       broadcastRooms();
       // لو الذاكرة فاضية (بعد restart) بنحمّل آخر الرسايل المحفوظة من قاعدة البيانات
       if (!bucket.msgs.length) {
-        db.communityMessages(id, 50).then(rows => {
+        db.communityMessages(id, 50, s.id).then(rows => {
           if (!rows || !rows.length) return;
           bucket.msgs = rows.map(r => ({
             id: r.id,
@@ -1367,13 +1370,41 @@ function handle(s, m) {
             image: r.image || null,
             audio: r.audio || null,
             ts: new Date(r.created_at).getTime(),
+            deletedForAll: Boolean(r.deleted_for_all),
             ...(r.reply_name ? { replyName: r.reply_name, replyText: r.reply_text || '' } : {})
           }));
-          if (s.ws) send(s.ws, { type: 'communityJoined', id, members: bucket.members.size, history: bucket.msgs.slice(-50) });
+          if (s.ws) send(s.ws, { type: 'communityJoined', id, members: bucket.members.size, history: visibleFor(s.id, bucket).slice(-50) });
         }).catch(() => {});
       }
       db.joinCommunity(id, s.id);
       break;
+    }
+    case 'deleteCommunityMsg': {
+      const cid = String(m.id || '');
+      const msgId = String(m.msgId || '');
+      const scope = m.scope === 'all' ? 'all' : 'me';
+      if (!cid || !msgId) return;
+      const bucket = communityBucket(cid);
+      const msg = bucket.msgs.find(x => String(x.id) === msgId);
+      if (scope === 'me') {
+        db.hideCommunityMessage(msgId, s.id).catch(() => {});
+        if (msg) { msg.hiddenFor = msg.hiddenFor || new Set(); msg.hiddenFor.add(s.id); }
+        send(s.ws, { type: 'communityMsgDeleted', id: cid, msgId, scope: 'me' });
+        return;
+      }
+      if (!msg) return;
+      if (msg.sid !== s.id) { send(s.ws, { type: 'toast', text: 'مش مسموح تمسح رسالة حد تاني' }); return; }
+      if (Date.now() - Number(msg.ts || 0) > 60 * 60 * 1000) {
+        send(s.ws, { type: 'toast', text: 'مدة المسح عند الجميع خلصت (60 دقيقة)' });
+        return;
+      }
+      msg.text = null; msg.image = null; msg.audio = null; msg.deletedForAll = true;
+      delete msg.replyName; delete msg.replyText;
+      db.deleteCommunityMessageForAll(msgId).catch(() => {});
+      for (const o of sessions.values()) {
+        if (o.ws && o.community === cid) send(o.ws, { type: 'communityMsgDeleted', id: cid, msgId, scope: 'all' });
+      }
+      return;
     }
     case 'leaveCommunity': {
       s.community = null;

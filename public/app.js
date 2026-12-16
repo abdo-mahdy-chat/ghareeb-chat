@@ -29,6 +29,18 @@ function toast(text, ms = 2600) {
 
 /* ---------------- سهم الرجوع + زرار رجوع الموبايل ---------------- */
 let navQuiet = false;
+let homeScroll = 0;
+
+/* الصفحة بتتسكرول على body مش على window في المتصفحات الموبايل — فبنقرا ونكتب في الاتنين */
+function pageScrollY() {
+  return Math.round(window.scrollY || document.body.scrollTop || document.documentElement.scrollTop || 0);
+}
+function pageScrollTo(y) {
+  const v = Math.max(0, Math.round(y || 0));
+  try { window.scrollTo(0, v); } catch (_) {}
+  try { document.body.scrollTop = v; } catch (_) {}
+  try { document.documentElement.scrollTop = v; } catch (_) {}
+}
 
 function navSnapshot() {
   const sc = $$('.screen.active')[0];
@@ -53,6 +65,19 @@ function applyNav(st) {
     try { wsSend({ type: 'cancel' }); } catch (e) {}
   }
   $$('.screen').forEach(x => x.classList.toggle('active', x.id === 'screen-' + view));
+  if (view === 'home') {
+    try { loadChats(); } catch (_) {}
+    // رجوع لقايمة الغرف/الرئيسية بنفس موضع الاسكرول اللي كان فيه
+    let y = 0;
+    try { y = Number(sessionStorage.getItem('rc_homeScroll') || 0) || 0; } catch (_) {}
+    if (!y && typeof homeScroll === 'number') y = homeScroll;
+    if (y > 0) {
+      const restore = () => pageScrollTo(y);
+      requestAnimationFrame(restore);
+      setTimeout(restore, 120);
+      setTimeout(restore, 400);
+    }
+  }
   $$('.modal').forEach(m => m.classList.remove('on'));
   if (st && st.m) { const el = $(st.m); if (el) el.classList.add('on'); }
   navQuiet = false;
@@ -62,7 +87,7 @@ function show(name) {
   $$('.screen').forEach(s => s.classList.toggle('active', s.id === 'screen-' + name));
   if (name === 'home') {
     try { loadChats(); } catch (_) {}
-    if (homeScroll) { const y = homeScroll; homeScroll = 0; setTimeout(() => window.scrollTo(0, y), 60); }
+    if (homeScroll) { const y = homeScroll; homeScroll = 0; setTimeout(() => pageScrollTo(y), 60); }
   }
   if (navQuiet) return;
   if (name === 'queue') { history.replaceState({ v: 'queue', m: null }, ''); return; }
@@ -479,6 +504,10 @@ function onEvent(m) {
       box.scrollTop = box.scrollHeight;
       break;
     }
+
+    case 'communityMsgDeleted':
+      commMsgDeleted(m);
+      break;
 
     case 'communityMsg': {
       const box = $('#commMessages');
@@ -937,7 +966,8 @@ async function loadChats() {
 }
 
 async function openThread(partner, name) {
-  homeScroll = window.scrollY || 0;
+  homeScroll = pageScrollY();
+  try { sessionStorage.setItem('rc_homeScroll', String(homeScroll)); } catch (_) {}
   threadPartner = partner;
   $('#threadName').textContent = name || 'محادثة';
   $('#threadMessages').innerHTML = '';
@@ -1245,11 +1275,28 @@ function commMsgEl(x, mine) {
     q.textContent = '↩ ' + x.replyName + ': ' + String(x.replyText || '').slice(0, 60);
   }
   const bodyEl = el.querySelector('.msg-body');
-  if (x.text) bodyEl.textContent = x.text;
-  if (x.image) { bodyEl.appendChild(imgEl(x.image)); }
-  if (x.audio) { bodyEl.appendChild(audioEl(x.audio)); }
-  if (!x.text && !x.image && !x.audio) { bodyEl.textContent = 'رسالة مش متاحة'; bodyEl.style.opacity = '.6'; }
-  applyEmojiClass(el);
+  if (x.deletedForAll) {
+    bodyEl.textContent = 'الرسالة دي اتمسحت';
+    bodyEl.style.opacity = '.55';
+    bodyEl.style.fontStyle = 'italic';
+    el.classList.add('msg-deleted');
+  } else {
+    if (x.text) bodyEl.textContent = x.text;
+    if (x.image) { bodyEl.appendChild(imgEl(x.image)); }
+    if (x.audio) { bodyEl.appendChild(audioEl(x.audio)); }
+    if (!x.text && !x.image && !x.audio) { bodyEl.textContent = 'رسالة مش متاحة'; bodyEl.style.opacity = '.6'; }
+    applyEmojiClass(el);
+  }
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'msg-more';
+  more.textContent = '⋮';
+  more.onclick = (ev) => { ev.stopPropagation(); msgMenu(x, el); };
+  el.appendChild(more);
+  let pressTimer = null;
+  el.addEventListener('touchstart', () => { pressTimer = setTimeout(() => msgMenu(x, el), 550); }, { passive: true });
+  ['touchend', 'touchmove', 'touchcancel'].forEach(ev => el.addEventListener(ev, () => clearTimeout(pressTimer), { passive: true }));
+  el.addEventListener('contextmenu', (ev) => { ev.preventDefault(); msgMenu(x, el); });
   el.onclick = () => setCommReply(x);
   return el;
 }
@@ -1297,8 +1344,6 @@ async function loadCommunities() {
 
 const commCache = {};
 
-let homeScroll = 0;
-
 /* ---------- إنشاء غرفة جديدة ---------- */
 const btnNewRoom = $('#btnNewRoom');
 if (btnNewRoom) btnNewRoom.onclick = () => {
@@ -1338,7 +1383,8 @@ if (nrCreate) nrCreate.onclick = async () => {
 
 
 async function openCommunity(id, name) {
-  homeScroll = window.scrollY || 0;
+  homeScroll = pageScrollY();
+  try { sessionStorage.setItem('rc_homeScroll', String(homeScroll)); } catch (_) {}
   currentCommunity = id;
   name = name || (commCache[id] || {}).name || 'مجتمع';
   fetch('/api/communities/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, id }) }).catch(() => {});
@@ -1577,3 +1623,45 @@ $('#threadSticker') && ($('#threadSticker').onclick = () => {
     } catch (_) { toast('الشبكة ضعيفة — الرسالة اتبعتت لما ترجع'); }
   });
 });
+
+
+/* ---------- مسح الرسايل (زي واتساب) ---------- */
+function msgMenu(x, el) {
+  if (x.deletedForAll) return;
+  document.querySelectorAll('.sheet-actions').forEach(n => n.remove());
+  const wrap = document.createElement('div');
+  wrap.className = 'sheet-actions';
+  const mine = x.mine === true;
+  const fresh = Date.now() - Number(x.ts || 0) < 60 * 60 * 1000;
+  const b1 = document.createElement('button');
+  b1.className = 'btn ghost'; b1.textContent = 'امسحها عندي';
+  b1.onclick = () => { wrap.remove(); wsSend({ type: 'deleteCommunityMsg', id: currentCommunity, msgId: x.id, scope: 'me' }); };
+  wrap.appendChild(b1);
+  if (mine && fresh) {
+    const b2 = document.createElement('button');
+    b2.className = 'btn danger'; b2.textContent = 'امسحها عند الجميع';
+    b2.onclick = () => { wrap.remove(); wsSend({ type: 'deleteCommunityMsg', id: currentCommunity, msgId: x.id, scope: 'all' }); };
+    wrap.appendChild(b2);
+  }
+  const b3 = document.createElement('button');
+  b3.className = 'btn ghost'; b3.textContent = 'إلغاء';
+  b3.onclick = () => wrap.remove();
+  wrap.appendChild(b3);
+  document.body.appendChild(wrap);
+  setTimeout(() => wrap.remove(), 8000);
+}
+
+function commMsgDeleted(m) {
+  if (!m || String(m.id) !== String(currentCommunity)) return;
+  const el = document.querySelector('#commMessages .msg[data-mid="' + m.msgId + '"]');
+  if (!el) return;
+  if (m.scope === 'me') { el.remove(); return; }
+  const body = el.querySelector('.msg-body');
+  if (body) {
+    body.innerHTML = '';
+    body.textContent = 'الرسالة دي اتمسحت';
+    body.style.opacity = '.55';
+    body.style.fontStyle = 'italic';
+  }
+  el.classList.add('msg-deleted');
+}

@@ -130,6 +130,8 @@ async function migrate() {
   try {
     await pool.query(ddl);
     await pool.query(`alter table communities add column if not exists owner text;`).catch(() => {});
+    await pool.query(`alter table community_messages add column if not exists deleted_for_all boolean default false;
+      create table if not exists community_deletes(msg_id text, sid text, primary key(msg_id, sid));`).catch(() => {});
     await pool.query(`create table if not exists session_tokens(
       token text primary key,
       sid text not null,
@@ -304,10 +306,27 @@ async function addCommunityMessage(id, sid, username, body, replyTo, replyName, 
     [id, sid, username, body, replyTo || null, replyName || null, replyText || null, image || null, audio || null]);
   return r ? r.rows[0] : null;
 }
-async function communityMessages(id, limit) {
-  const r = await q(`select id, sid, username, body, reply_to, reply_name, reply_text, image, audio, created_at
-                     from community_messages where community=$1 order by id desc limit $2`, [id, limit || 50]);
-  return r ? r.rows.reverse() : null;
+async function communityMessages(id, limit, viewerSid) {
+  const r = await q(`select m.id, m.sid, m.username, m.body, m.reply_to, m.reply_name, m.reply_text, m.image, m.audio,
+      m.created_at, m.deleted_for_all
+    from community_messages m
+    where m.community=$1
+      and not exists (select 1 from community_deletes d where d.msg_id = m.id and d.sid = $3)
+    order by m.id desc limit $2`, [id, limit || 50, viewerSid || '']);
+  if (!r) return null;
+  return r.rows.reverse().map(x => x.deleted_for_all
+    ? { ...x, body: null, image: null, audio: null, reply_name: null, reply_text: null }
+    : x);
+}
+
+async function hideCommunityMessage(msgId, sid) {
+  const r = await q('insert into community_deletes(msg_id, sid) values ($1,$2) on conflict do nothing', [msgId, sid]);
+  return Boolean(r);
+}
+
+async function deleteCommunityMessageForAll(msgId) {
+  const r = await q('update community_messages set deleted_for_all = true, body = null, image = null, audio = null, reply_to = null, reply_name = null, reply_text = null where id = $1', [msgId]);
+  return Boolean(r && r.rowCount);
 }
 
 async function recentCommunityMessages(limit) {
@@ -373,4 +392,4 @@ async function removePushSub(endpoint) {
 
 module.exports = { saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, createCommunity, communityExists, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
-  recentCommunityMessages, deleteCommunityMessage, isReady: () => ok };
+  recentCommunityMessages, deleteCommunityMessage, hideCommunityMessage, deleteCommunityMessageForAll, isReady: () => ok };
