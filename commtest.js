@@ -1,0 +1,24 @@
+const puppeteer=require('puppeteer-core');
+const BASE='http://127.0.0.1:3977/';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+  const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--mute-audio']});
+  const mk=async()=>{const c=await b.createBrowserContext();const p=await c.newPage();await p.setViewport({width:400,height:900,isMobile:true});
+    p.on('pageerror',e=>console.log('PAGEERROR',e.message)); await p.goto(BASE,{waitUntil:'domcontentloaded'}); await sleep(1200); return p;};
+  const A=await mk(); const B=await mk();
+  await sleep(800);
+  await A.evaluate(()=>document.querySelector('#btnCancel')?.click()); await sleep(500);
+  console.log('communities:', JSON.stringify(await A.evaluate(()=>[...document.querySelectorAll('.comm-card b')].map(e=>e.innerText))));
+  await A.evaluate(()=>{document.querySelectorAll('.comm-card button')[1].click();}); await sleep(700);
+  console.log('A screen:', await A.evaluate(()=>document.querySelector('.screen.active')?.id), '| members:', await A.evaluate(()=>document.querySelector('#commMembers').innerText));
+  await A.evaluate(()=>{const i=document.querySelector('#commInput');i.value='أول رسالة في مجتمع التكنولوجيا';document.querySelector('#commForm').dispatchEvent(new Event('submit',{cancelable:true}));});
+  await sleep(600);
+  await B.evaluate(()=>document.querySelector('#btnCancel')?.click()); await sleep(400);
+  await B.evaluate(()=>{document.querySelectorAll('.comm-card button')[1].click();}); await sleep(900);
+  console.log('B history:', JSON.stringify(await B.evaluate(()=>[...document.querySelectorAll('#commMessages .msg')].map(e=>e.innerText.replace(/\n/g,' | ')))));
+  await B.evaluate(()=>{const i=document.querySelector('#commInput');i.value='وأنا هنا كمان';document.querySelector('#commForm').dispatchEvent(new Event('submit',{cancelable:true}));});
+  await sleep(700);
+  console.log('A sees:', JSON.stringify(await A.evaluate(()=>[...document.querySelectorAll('#commMessages .msg')].map(e=>e.innerText.replace(/\n/g,' | ')))));
+  await B.screenshot({path:'/downloads/stage4-community.png'});
+  await b.close(); process.exit(0);
+})().catch(e=>{console.error('FAIL',e.message);process.exit(1)});

@@ -1,0 +1,20 @@
+const WebSocket=require('ws');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const B='http://127.0.0.1:3999';
+(async()=>{
+  const r=await fetch(B+'/api/session',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});
+  const {token}=await r.json();
+  const w=new WebSocket('ws://127.0.0.1:3999/ws?token='+encodeURIComponent(token));
+  w.on('error',()=>{});
+  await sleep(800);
+  let st=await (await fetch(B+'/api/health')).json();
+  console.log('with socket open  -> sessions:', st.sessions);
+  w.close();
+  await sleep(1000);
+  st=await (await fetch(B+'/api/health')).json();
+  console.log('1s after close    -> sessions:', st.sessions);
+  await sleep(20000);
+  st=await (await fetch(B+'/api/health')).json();
+  console.log('21s after close   -> sessions:', st.sessions, '(المفروض 0 مع STALE=3s)');
+  process.exit(0);
+})();

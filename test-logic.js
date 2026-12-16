@@ -1,7 +1,8 @@
 // Protocol-level checks against a FRESH server: invites, filter gating, credits, passport, block, private room, report.
 const WebSocket = require('ws');
-const BASE = 'http://localhost:3000';
-const WSB = 'ws://localhost:3000/ws';
+const PORT = process.env.PORT || 3000;
+const BASE = 'http://localhost:' + PORT;
+const WSB = 'ws://localhost:' + PORT + '/ws';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const out = [];
 const check = (name, ok, extra) => out.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ' — ' + extra : ''}`);
@@ -31,8 +32,8 @@ async function client(sess) {
   const b = await session(a.state.inviteCode);
   await sleep(200);
   const aLive = await liveState(a);
-  check('invite: inviter +2', aLive.credits === 4, 'inviter credits=' + aLive.credits);
-  check('invite: invitee +1', b.state.credits === 3, 'invitee credits=' + b.state.credits);
+  check('invite: inviter +10', aLive.credits === 10, 'inviter credits=' + aLive.credits);
+  check('invite: invitee +0', b.state.credits === 0, 'invitee credits=' + b.state.credits);
 
   const ca = await client(a), cb = await client(b);
   await sleep(150);
@@ -56,7 +57,7 @@ async function client(sess) {
   await sleep(500);
   check('filtered match happens', ca.events.some(e => e.type === 'matched'));
   let st = await liveState(a);
-  check('1st free filter used', st.freeFilters === 1 && st.credits === 4, `free=${st.freeFilters} credits=${st.credits}`);
+  check('1st free match used', st.freeMatches === 1 && st.credits === 10, `free=${st.freeMatches} credits=${st.credits}`);
   check('passport counts the partner country', st.passport.length === 1, JSON.stringify(st.passport));
 
   // ---------- block prevents a rematch with that same person ----------
@@ -83,32 +84,26 @@ async function client(sess) {
   ca.send({ type: 'join', filter: 'f' }); await sleep(150);
   cf1.send({ type: 'join', filter: 'any' }); await sleep(450);
   st = await liveState(a);
-  check('2nd free filter used (free=0, credits unchanged)', st.freeFilters === 0 && st.credits === 4,
-    `free=${st.freeFilters} credits=${st.credits}`);
+  check('2nd free match used (free=0, credits unchanged)', st.freeMatches === 0 && st.credits === 10,
+    `free=${st.freeMatches} credits=${st.credits}`);
   ca.send({ type: 'block' }); await sleep(250);
 
   ca.send({ type: 'join', filter: 'f' }); await sleep(150);
   cf2.send({ type: 'join', filter: 'any' }); await sleep(450);
   st = await liveState(a);
-  check('3rd filtered match charges 1 credit', st.credits === 3, 'credits=' + st.credits);
+  check('3rd match charges 5 credits', st.credits === 5, 'credits=' + st.credits);
   ca.send({ type: 'block' }); await sleep(250);
 
   ca.send({ type: 'join', filter: 'f' }); await sleep(150);
   cf3.send({ type: 'join', filter: 'any' }); await sleep(450);
   st = await liveState(a);
-  check('4th filtered match charges another credit', st.credits === 2, 'credits=' + st.credits);
+  check('4th match charges the last 5 credits', st.credits === 0, 'credits=' + st.credits);
   ca.send({ type: 'block' }); await sleep(250);
 
-  // ---------- spend the remaining credits, then the filter is refused ----------
-  for (let i = 0; i < 2; i++) {
-    const g = await session(); const cg = await client(g); await sleep(120);
-    cg.send({ type: 'setGender', gender: 'f' });
-    ca.send({ type: 'join', filter: 'f' }); await sleep(150);
-    cg.send({ type: 'join', filter: 'any' }); await sleep(450);
-    ca.send({ type: 'block' }); await sleep(250);
-  }
+  // ---------- with no free matches and no credits the filter is refused ----------
   st = await liveState(a);
-  check('all credits spent by filtered matches', st.credits === 0, 'credits=' + st.credits);
+  check('all credits spent by matches', st.credits === 0 && st.freeMatches === 0,
+    `credits=${st.credits} free=${st.freeMatches}`);
   ca.send({ type: 'join', filter: 'f' });
   await sleep(400);
   const refused = ca.events.find(e => e.type === 'error' && e.code === 'no_credits');

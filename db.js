@@ -133,6 +133,89 @@ async function migrate() {
     await pool.query(`alter table community_messages add column if not exists sticker text;`).catch(() => {});
     await pool.query(`alter table community_messages add column if not exists deleted_for_all boolean default false;
       create table if not exists community_deletes(msg_id text, sid text, primary key(msg_id, sid));`).catch(() => {});
+    await pool.query(`
+      create table if not exists posts(
+        id bigserial primary key,
+        sid text not null,
+        body text,
+        image text,
+        community text,
+        created_at timestamptz not null default now(),
+        deleted boolean default false
+      );
+      create index if not exists posts_created_idx on posts(created_at desc);
+      create index if not exists posts_sid_idx on posts(sid);
+      create table if not exists post_likes(post_id bigint, sid text, created_at timestamptz default now(), primary key(post_id, sid));
+      create table if not exists post_comments(
+        id bigserial primary key,
+        post_id bigint not null,
+        sid text not null,
+        body text not null,
+        created_at timestamptz default now()
+      );
+      create index if not exists post_comments_post_idx on post_comments(post_id);
+      create table if not exists post_saves(post_id bigint, sid text, created_at timestamptz default now(), primary key(post_id, sid));
+      create table if not exists notifications(
+        id bigserial primary key,
+        sid text not null,
+        kind text not null,
+        body text,
+        link text,
+        actor text,
+        read boolean default false,
+        created_at timestamptz default now()
+      );
+      create index if not exists notifications_sid_idx on notifications(sid, created_at desc);
+      create table if not exists points_log(
+        id bigserial primary key,
+        sid text not null,
+        amount int not null,
+        reason text,
+        created_at timestamptz default now()
+      );
+      create index if not exists points_sid_idx on points_log(sid);
+      create table if not exists badges(
+        id text primary key,
+        name text not null,
+        icon text,
+        description text,
+        min_points int default 0
+      );
+      create table if not exists user_badges(sid text, badge text, created_at timestamptz default now(), primary key(sid, badge));
+      create table if not exists events(
+        id bigserial primary key,
+        title text not null,
+        body text,
+        image text,
+        starts_at timestamptz,
+        created_by text,
+        created_at timestamptz default now()
+      );
+      create table if not exists event_members(event_id bigint, sid text, created_at timestamptz default now(), primary key(event_id, sid));
+      create table if not exists invites(code text primary key, sid text, uses int default 0, created_at timestamptz default now());
+      create table if not exists help_tickets(
+        id bigserial primary key,
+        sid text,
+        subject text,
+        body text,
+        status text default 'open',
+        created_at timestamptz default now()
+      );
+      create table if not exists moderation_log(
+        id bigserial primary key,
+        sid text, kind text, body text, matched text, created_at timestamptz default now()
+      );
+      create index if not exists moderation_sid_idx on moderation_log(sid, created_at desc);
+    `).catch(e => console.log('[db] social ddl:', e.message));
+    await pool.query(`alter table profiles add column if not exists cover text;`).catch(() => {});
+    await pool.query(`alter table profiles add column if not exists verified boolean default false;`).catch(() => {});
+    await pool.query(`alter table communities add column if not exists cover text;`).catch(() => {});
+    await pool.query(`insert into badges(id,name,icon,description,min_points) values
+      ('newcomer','عضو جديد','🌱','أول مشاركة',0),
+      ('active','عضو نشط','⚡','100 نقطة',100),
+      ('expert','خبير','🎯','500 نقطة',500),
+      ('legend','أسطورة','👑','2000 نقطة',2000)
+      on conflict (id) do nothing`).catch(() => {});
     await pool.query(`create table if not exists session_tokens(
       token text primary key,
       sid text not null,
@@ -391,6 +474,257 @@ async function removePushSub(endpoint) {
   return q('delete from push_subs where endpoint = $1', [endpoint]);
 }
 
-module.exports = { saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+/* ============ مخزن احتياطي في الذاكرة (لو الداتابيز مش متاحة) ============ */
+const mem = {
+  posts: [], pid: 0,
+  likes: new Set(), saves: new Set(), comments: [], cid: 0,
+  notifs: [], nid: 0, points: [], badges: new Set(),
+  events: [], eid: 0, eventMembers: new Set(), moderation: [], tickets: []
+};
+function memPostRow(p, sid) {
+  return {
+    id: p.id, sid: p.sid, body: p.body, image: p.image, community: p.community, created_at: p.created_at,
+    username: p.username || null, avatar: null, verified: false,
+    likes: mem.posts.length && mem.posts.filter(x => x.id === p.id).length ? [...mem.likes].filter(k => k.startsWith(p.id + ':')).length : 0,
+    comments: mem.comments.filter(c => c.post_id === p.id).length,
+    liked: mem.likes.has(p.id + ':' + (sid || '')),
+    saved: mem.saves.has(p.id + ':' + (sid || ''))
+  };
+}
+function memListPosts(sid, limit, community) {
+  return mem.posts
+    .filter(p => !p.deleted && (!community || p.community === community))
+    .slice()
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .slice(0, limit || 20)
+    .map(p => memPostRow(p, sid));
+}
+function memListComments(pid) {
+  return mem.comments.filter(c => c.post_id === pid)
+    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
+    .slice(0, 100);
+}
+function memTotalPoints(sid) { return mem.points.filter(p => p.sid === sid).reduce((a, b) => a + b.amount, 0); }
+function memUnread(sid) { return mem.notifs.filter(n => n.sid === sid && !n.read).length; }
+function memLeaderboard(limit) {
+  const by = {};
+  mem.points.forEach(p => { by[p.sid] = (by[p.sid] || 0) + p.amount; });
+  return Object.entries(by).map(([sid, points]) => ({ sid, points })).sort((a, b) => b.points - a.points).slice(0, limit || 10);
+}
+function memListEvents() {
+  return mem.events.map(e => ({ ...e, members: [...mem.eventMembers].filter(k => k.startsWith(e.id + ':')).length }));
+}
+
+/* ================= المنشورات والإشعارات والنقاط ================= */
+async function createPost(sid, body, image, community) {
+  if (!ok) {
+    const row = { id: ++mem.pid, sid, body: String(body || '').slice(0, 2000), image: image || null, community: community || null, created_at: new Date().toISOString() };
+    mem.posts.push(row);
+    return { id: row.id, created_at: row.created_at };
+  }
+  const r = await q('insert into posts(sid, body, image, community) values ($1,$2,$3,$4) returning id, created_at',
+    [sid, String(body || '').slice(0, 2000), image || null, community || null]);
+  return r ? r.rows[0] : null;
+}
+
+async function listPosts(sid, limit, community) {
+  if (!ok) return memListPosts(sid, limit, community);
+  const r = await q(`select p.id, p.sid, p.body, p.image, p.community, p.created_at,
+      pr.username, pr.avatar, pr.verified,
+      (select count(*) from post_likes l where l.post_id = p.id)::int as likes,
+      (select count(*) from post_comments c where c.post_id = p.id)::int as comments,
+      exists(select 1 from post_likes l where l.post_id = p.id and l.sid = $1) as liked,
+      exists(select 1 from post_saves s where s.post_id = p.id and s.sid = $1) as saved
+    from posts p left join profiles pr on pr.sid = p.sid
+    where coalesce(p.deleted,false) = false ${community ? 'and p.community = $3' : ''}
+    order by p.created_at desc limit $2`,
+    community ? [sid || '', limit || 20, community] : [sid || '', limit || 20]);
+  return r ? r.rows : null;
+}
+
+async function deletePost(id, sid) {
+  if (!ok) { const p = mem.posts.find(x => x.id === Number(id) && x.sid === sid); if (p) p.deleted = true; return Boolean(p); }
+  const r = await q('update posts set deleted = true where id = $1 and sid = $2', [id, sid]);
+  return Boolean(r && r.rowCount);
+}
+
+async function toggleLike(postId, sid) {
+  if (!ok) {
+    const key = Number(postId) + ':' + sid;
+    if (mem.likes.has(key)) { mem.likes.delete(key); return { liked: false }; }
+    mem.likes.add(key);
+    const p = mem.posts.find(x => x.id === Number(postId));
+    return { liked: true, owner: p ? p.sid : null };
+  }
+  const del = await q('delete from post_likes where post_id = $1 and sid = $2', [postId, sid]);
+  if (del && del.rowCount) return { liked: false };
+  await q('insert into post_likes(post_id, sid) values ($1,$2) on conflict do nothing', [postId, sid]);
+  const owner = await q('select sid from posts where id = $1', [postId]);
+  return { liked: true, owner: owner && owner.rows[0] ? owner.rows[0].sid : null };
+}
+
+async function addComment(postId, sid, body) {
+  if (!ok) {
+    const row = { id: ++mem.cid, post_id: Number(postId), sid, body: String(body || '').slice(0, 600), created_at: new Date().toISOString(), username: null };
+    mem.comments.push(row);
+    const p = mem.posts.find(x => x.id === Number(postId));
+    return { row, owner: p ? p.sid : null };
+  }
+  const r = await q('insert into post_comments(post_id, sid, body) values ($1,$2,$3) returning id, created_at',
+    [postId, sid, String(body || '').slice(0, 600)]);
+  const owner = await q('select sid from posts where id = $1', [postId]);
+  return { row: r ? r.rows[0] : null, owner: owner && owner.rows[0] ? owner.rows[0].sid : null };
+}
+
+async function listComments(postId) {
+  if (!ok) return memListComments(Number(postId));
+  const r = await q(`select c.id, c.sid, c.body, c.created_at, pr.username, pr.avatar
+    from post_comments c left join profiles pr on pr.sid = c.sid
+    where c.post_id = $1 order by c.created_at asc limit 100`, [postId]);
+  return r ? r.rows : null;
+}
+
+async function toggleSave(postId, sid) {
+  if (!ok) {
+    const key = Number(postId) + ':' + sid;
+    if (mem.saves.has(key)) { mem.saves.delete(key); return { saved: false }; }
+    mem.saves.add(key); return { saved: true };
+  }
+  const del = await q('delete from post_saves where post_id = $1 and sid = $2', [postId, sid]);
+  if (del && del.rowCount) return { saved: false };
+  await q('insert into post_saves(post_id, sid) values ($1,$2) on conflict do nothing', [postId, sid]);
+  return { saved: true };
+}
+
+async function addNotification(sid, kind, body, link, actor) {
+  if (!ok) { if (!sid) return null; const row = { id: ++mem.nid, sid, kind, body, link, actor, read: false, created_at: new Date().toISOString() }; mem.notifs.push(row); return row; }
+  if (!sid) return null;
+  const r = await q('insert into notifications(sid, kind, body, link, actor) values ($1,$2,$3,$4,$5) returning id',
+    [sid, kind, String(body || '').slice(0, 300), link || null, actor || null]);
+  return r ? r.rows[0] : null;
+}
+
+async function listNotifications(sid, limit) {
+  if (!ok) return mem.notifs.filter(n => n.sid === sid).sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, limit || 30);
+  const r = await q(`select id, kind, body, link, actor, read, created_at from notifications
+    where sid = $1 order by created_at desc limit $2`, [sid, limit || 30]);
+  return r ? r.rows : null;
+}
+
+async function unreadCount(sid) {
+  if (!ok) return memUnread(sid);
+  const r = await q('select count(*)::int as n from notifications where sid = $1 and read = false', [sid]);
+  return r && r.rows[0] ? r.rows[0].n : 0;
+}
+
+async function markNotifications(sid, id) {
+  if (!ok) { mem.notifs.forEach(n => { if (n.sid === sid && (!id || n.id === Number(id))) n.read = true; }); return true; }
+  if (id) return q('update notifications set read = true where sid = $1 and id = $2', [sid, id]);
+  return q('update notifications set read = true where sid = $1 and read = false', [sid]);
+}
+
+async function deleteNotification(sid, id) {
+  if (!ok) { mem.notifs = mem.notifs.filter(n => !(n.sid === sid && n.id === Number(id))); return true; }
+  return q('delete from notifications where sid = $1 and id = $2', [sid, id]);
+}
+
+async function addPoints(sid, amount, reason) {
+  if (!ok) { if (sid && amount) mem.points.push({ sid, amount, reason, at: Date.now() }); return memTotalPoints(sid); }
+  if (!sid || !amount) return null;
+  await q('insert into points_log(sid, amount, reason) values ($1,$2,$3)', [sid, amount, reason || null]);
+  return totalPoints(sid);
+}
+
+async function totalPoints(sid) {
+  if (!ok) return memTotalPoints(sid);
+  const r = await q('select coalesce(sum(amount),0)::int as p from points_log where sid = $1', [sid]);
+  return r && r.rows[0] ? r.rows[0].p : 0;
+}
+
+async function leaderboard(limit, days) {
+  if (!ok) return memLeaderboard(limit);
+  const r = await q(`select sid, sum(amount)::int as points from points_log
+    ${days ? `where created_at > now() - ($2 || ' days')::interval` : ''}
+    group by sid order by points desc limit $1`, days ? [limit || 10, days] : [limit || 10]);
+  return r ? r.rows : null;
+}
+
+async function userBadges(sid) {
+  if (!ok) {
+    const pts = memTotalPoints(sid);
+    return [{ id: 'newcomer', name: 'عضو جديد', icon: '🌱', min_points: 0 }]
+      .concat(pts >= 100 ? [{ id: 'active', name: 'عضو نشط', icon: '⚡', min_points: 100 }] : [])
+      .concat(pts >= 500 ? [{ id: 'expert', name: 'خبير', icon: '🎯', min_points: 500 }] : [])
+      .concat(pts >= 2000 ? [{ id: 'legend', name: 'أسطورة', icon: '👑', min_points: 2000 }] : []);
+  }
+  const r = await q(`select b.id, b.name, b.icon, b.description, b.min_points from badges b
+    join user_badges ub on ub.badge = b.id where ub.sid = $1`, [sid]);
+  return r ? r.rows : null;
+}
+
+async function grantBadges(sid, points) {
+  if (!ok) return true;
+  const r = await q(`insert into user_badges(sid, badge)
+    select $1, id from badges where min_points <= $2 on conflict do nothing`, [sid, points || 0]);
+  return Boolean(r);
+}
+
+async function createEvent(title, body, image, startsAt, sid) {
+  if (!ok) { const row = { id: ++mem.eid, title, body, image, starts_at: startsAt, created_at: new Date().toISOString() }; mem.events.push(row); return row; }
+  const r = await q('insert into events(title, body, image, starts_at, created_by) values ($1,$2,$3,$4,$5) returning id',
+    [title, body || '', image || null, startsAt || null, sid || null]);
+  return r ? r.rows[0] : null;
+}
+
+async function listEvents(limit) {
+  if (!ok) return memListEvents().slice(0, limit || 20);
+  const r = await q(`select e.id, e.title, e.body, e.image, e.starts_at,
+      (select count(*) from event_members m where m.event_id = e.id)::int as members
+    from events e order by coalesce(e.starts_at, e.created_at) asc limit $1`, [limit || 20]);
+  return r ? r.rows : null;
+}
+
+async function toggleEventMember(eventId, sid) {
+  if (!ok) { const k = Number(eventId) + ':' + sid; if (mem.eventMembers.has(k)) { mem.eventMembers.delete(k); return { joined: false }; } mem.eventMembers.add(k); return { joined: true }; }
+  const del = await q('delete from event_members where event_id = $1 and sid = $2', [eventId, sid]);
+  if (del && del.rowCount) return { joined: false };
+  await q('insert into event_members(event_id, sid) values ($1,$2) on conflict do nothing', [eventId, sid]);
+  return { joined: true };
+}
+
+async function searchAll(term, limit) {
+  if (!ok) {
+    const t = String(term || '').toLowerCase();
+    return {
+      posts: mem.posts.filter(p => !p.deleted && (p.body || '').toLowerCase().includes(t)).slice(0, limit || 10).map(p => ({ id: p.id, body: p.body, created_at: p.created_at })),
+      people: [],
+      communities: []
+    };
+  }
+  const t = '%' + String(term || '') + '%';
+  const posts = await q(`select id, body, created_at from posts where body ilike $1 and coalesce(deleted,false)=false order by created_at desc limit $2`, [t, limit || 10]);
+  const people = await q(`select sid, username, avatar from profiles where username ilike $1 limit $2`, [t, limit || 10]);
+  const comms = await q(`select id, name, icon from communities where name ilike $1 or description ilike $1 limit $2`, [t, limit || 10]);
+  return {
+    posts: posts ? posts.rows : [],
+    people: people ? people.rows : [],
+    communities: comms ? comms.rows : []
+  };
+}
+
+async function logModeration(sid, kind, body, matched) {
+  if (!ok) { mem.moderation.push({ sid, kind, body, matched, at: Date.now() }); return true; }
+  return q('insert into moderation_log(sid, kind, body, matched) values ($1,$2,$3,$4)',
+    [sid, kind, String(body || '').slice(0, 500), matched || null]);
+}
+
+async function createTicket(sid, subject, body) {
+  if (!ok) { const row = { id: mem.tickets.length + 1, sid, subject, body }; mem.tickets.push(row); return row; }
+  const r = await q('insert into help_tickets(sid, subject, body) values ($1,$2,$3) returning id',
+    [sid, String(subject || '').slice(0, 200), String(body || '').slice(0, 2000)]);
+  return r ? r.rows[0] : null;
+}
+
+module.exports = { createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, createCommunity, communityExists, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, hideCommunityMessage, deleteCommunityMessageForAll, isReady: () => ok };

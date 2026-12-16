@@ -133,3 +133,39 @@ h1,h2,h3{letter-spacing:0}
   .main-col{grid-column:2}
   .rail{grid-column:3}
 }
+
+/* ===== الفيد ===== */
+.feed-wrap{padding:12px 14px 20px;max-width:720px;margin:0 auto;width:100%}
+.compose-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px;margin-bottom:14px}
+.compose-card textarea{width:100%;background:transparent;border:0;color:var(--txt);font:inherit;resize:vertical;min-height:64px;outline:none}
+.compose-actions{display:flex;gap:8px;justify-content:flex-start;align-items:center;margin-top:8px}
+.post-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin-bottom:14px}
+.post-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.post-av{width:42px;height:42px;border-radius:50%;background:linear-gradient(160deg,#1FB768,#0E6B43);display:grid;place-items:center;font-weight:800;color:#04140C;flex:0 0 42px}
+.post-name{font-weight:800;display:flex;align-items:center;gap:6px}
+.post-name .vf{color:var(--acc);font-size:14px}
+.post-time{font-size:12px;color:var(--dim)}
+.post-body{font-size:16px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.post-img{width:100%;border-radius:14px;margin-top:10px;display:block;max-height:520px;object-fit:cover}
+.post-stats{display:flex;gap:14px;color:var(--dim);font-size:13px;margin:10px 0 6px}
+.post-actions{display:flex;gap:6px;border-top:1px solid var(--line);padding-top:8px}
+.post-actions button{flex:1;background:none;border:0;color:var(--dim);font:inherit;font-size:14px;font-weight:700;padding:8px 0;border-radius:10px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px}
+.post-actions button:hover{background:rgba(46,212,122,.08)}
+.post-actions button.on{color:var(--acc)}
+.comment-box{margin-top:8px;display:none}
+.comment-box.on{display:block}
+.comment-box .crow{display:flex;gap:6px;margin-top:6px}
+.comment-box input{flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;color:var(--txt);font:inherit;font-size:14px}
+.comment-list{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.comment-item{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:14px}
+.comment-item b{color:var(--acc);font-size:13px}
+
+/* منع أي زحلقة أفقية في شاشات المحتوى على الموبايل */
+.main-col{min-width:0;width:100%}
+.screen{max-width:100%;min-width:0}
+#screen-feed{width:100%}
+.feed-wrap{padding:12px 12px 90px;box-sizing:border-box}
+.post-card,.compose-card{box-sizing:border-box;max-width:100%}
+.post-actions button{min-width:0;font-size:13px;padding:8px 2px}
+.post-body{overflow-wrap:anywhere}
+#screen-feed .chatbar{position:sticky;top:0;z-index:5;background:rgba(7,12,10,.92);backdrop-filter:blur(8px)}

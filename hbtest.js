@@ -1,0 +1,21 @@
+const WebSocket=require('ws');
+const {spawn}=require('child_process');
+const PORT=3990, BASE=`http://127.0.0.1:${PORT}`, WSB=`ws://127.0.0.1:${PORT}/ws`;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const session=async()=> (await (await fetch(BASE+'/api/session',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).json());
+const health=async()=>await (await fetch(BASE+'/api/health')).json();
+const conn=(token,opts={})=>new Promise(res=>{const ws=new WebSocket(`${WSB}?token=${token}`,opts);ws.on('open',()=>res(ws));});
+(async()=>{
+  const srv=spawn('node',['server.js'],{env:{...process.env,PORT,HEARTBEAT_MS:'1000'},stdio:'ignore'}); await sleep(1200);
+  const s=await session();
+  const good=await conn(s.token); await sleep(300);
+  console.log('1) صحيح متصل ->', JSON.stringify(await health()));
+  const s2=await session();
+  const dead=await conn(s2.token,{autoPong:false}); await sleep(300);
+  console.log('2) معاه جلسة ميتة ->', JSON.stringify(await health()), '(expect online 2)');
+  await sleep(3500);
+  console.log('3) بعد 3.5 ثانية ->', JSON.stringify(await health()), '(expect online 1)');
+  good.close(); await sleep(400);
+  console.log('4) قفلت الاتصال الصحيح ->', JSON.stringify(await health()), '(expect online 0)');
+  srv.kill(); process.exit(0);
+})().catch(e=>{console.error('FAIL',e.message);process.exit(1)});

@@ -194,6 +194,24 @@
       </form>
     </section>
 
+
+    <!-- ============ الفيد / المنشورات ============ -->
+    <section id="screen-feed" class="screen">
+      <div class="chatbar">
+        <div class="who"><span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 11v2l14 5V6L3 11z"/><path d="M17 9a3 3 0 0 1 0 6"/></svg></span><span>المنشورات</span></div>
+      </div>
+      <div class="feed-wrap">
+        <div class="compose-card">
+          <textarea id="postBody" placeholder="ماذا يدور في ذهنك؟" maxlength="2000" rows="3"></textarea>
+          <div class="compose-actions">
+            <button type="button" class="btn ghost" id="postImageBtn">📷 صورة</button>
+            <button type="button" class="btn primary" id="postSend">نشر</button>
+          </div>
+        </div>
+        <div id="feedList" class="feed-list"></div>
+        <p class="tiny" id="feedEmpty" style="display:none">مفيش منشورات لسه — كن أول واحد ينشر.</p>
+      </div>
+    </section>
     <!-- ============ thread (محادثة محفوظة) ============ -->
     <section id="screen-thread" class="screen">
       <div class="chatbar">

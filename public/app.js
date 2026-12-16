@@ -1722,6 +1722,9 @@ function navGo(key) {
       break;
     }
     case 'posts':
+      show('feed');
+      loadFeed();
+      break;
     case 'leaders':
     case 'events':
       toast('قريبًا — بنجهّزه');
@@ -1761,3 +1764,137 @@ function railRefresh() {
 }
 railRefresh();
 setInterval(railRefresh, 30000);
+
+
+/* ================= الفيد / المنشورات ================= */
+function timeAgo(iso) {
+  const t = new Date(iso).getTime();
+  if (!t) return '';
+  const d = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (d < 60) return 'الآن';
+  if (d < 3600) return 'منذ ' + Math.round(d / 60) + ' دقيقة';
+  if (d < 86400) return 'منذ ' + Math.round(d / 3600) + ' ساعة';
+  return 'منذ ' + Math.round(d / 86400) + ' يوم';
+}
+
+function postEl(p, mySid) {
+  const el = document.createElement('article');
+  el.className = 'post-card';
+  el.dataset.pid = p.id;
+  const name = p.username || 'غريب';
+  el.innerHTML = `
+    <div class="post-head">
+      <div class="post-av"></div>
+      <div>
+        <div class="post-name"><span class="nm"></span>${p.verified ? '<span class="vf">✔</span>' : ''}</div>
+        <div class="post-time"></div>
+      </div>
+    </div>
+    <div class="post-body"></div>
+    <div class="post-stats"><span class="st-like"></span><span class="st-com"></span></div>
+    <div class="post-actions">
+      <button type="button" data-act="like">👍 أعجبني</button>
+      <button type="button" data-act="comment">💬 تعليق</button>
+      <button type="button" data-act="save">🔖 حفظ</button>
+    </div>
+    <div class="comment-box">
+      <div class="comment-list"></div>
+      <div class="crow"><input type="text" placeholder="اكتب تعليق…" maxlength="600"><button type="button" class="btn primary small" data-act="send">إرسال</button></div>
+    </div>`;
+  el.querySelector('.post-av').textContent = (name || 'غ').slice(0, 1);
+  el.querySelector('.nm').textContent = name;
+  el.querySelector('.post-time').textContent = timeAgo(p.created_at);
+  el.querySelector('.post-body').textContent = p.body || '';
+  if (p.image) {
+    const im = document.createElement('img');
+    im.className = 'post-img';
+    im.src = '/media/' + p.image;
+    im.loading = 'lazy';
+    el.querySelector('.post-body').appendChild(im);
+  }
+  el.querySelector('.st-like').textContent = '👍 ' + (p.likes || 0);
+  el.querySelector('.st-com').textContent = '💬 ' + (p.comments || 0);
+  const likeBtn = el.querySelector('[data-act="like"]');
+  if (p.liked) likeBtn.classList.add('on');
+  const saveBtn = el.querySelector('[data-act="save"]');
+  if (p.saved) saveBtn.classList.add('on');
+  likeBtn.onclick = async () => {
+    const r = await fetch('/api/posts/' + p.id + '/like', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
+    const d = await r.json().catch(() => null);
+    if (d && d.ok) {
+      p.liked = d.liked; p.likes = Math.max(0, (p.likes || 0) + (d.liked ? 1 : -1));
+      likeBtn.classList.toggle('on', d.liked);
+      el.querySelector('.st-like').textContent = '👍 ' + p.likes;
+    }
+  };
+  saveBtn.onclick = async () => {
+    const r = await fetch('/api/posts/' + p.id + '/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
+    const d = await r.json().catch(() => null);
+    if (d && d.ok) { saveBtn.classList.toggle('on', d.saved); toast(d.saved ? 'اتحفظ' : 'اتشال من المحفوظ'); }
+  };
+  const box = el.querySelector('.comment-box');
+  el.querySelector('[data-act="comment"]').onclick = async () => {
+    box.classList.toggle('on');
+    if (!box.classList.contains('on')) return;
+    await loadComments(p.id, box.querySelector('.comment-list'));
+  };
+  const sendC = async () => {
+    const inp = box.querySelector('input');
+    const body = inp.value.trim();
+    if (!body) return;
+    const r = await fetch('/api/posts/' + p.id + '/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, body }) });
+    const d = await r.json().catch(() => null);
+    if (d && d.ok) { inp.value = ''; await loadComments(p.id, box.querySelector('.comment-list')); p.comments = (p.comments || 0) + 1; el.querySelector('.st-com').textContent = '💬 ' + p.comments; }
+    else if (d && d.error === 'moderated') toast('التعليق فيه كلام غير مناسب');
+  };
+  box.querySelector('[data-act="send"]').onclick = sendC;
+  box.querySelector('input').addEventListener('keydown', e => { if (e.key === 'Enter') sendC(); });
+  return el;
+}
+
+async function loadComments(pid, box) {
+  const r = await fetch('/api/posts/' + pid + '/comments');
+  const d = await r.json().catch(() => null);
+  box.innerHTML = '';
+  ((d && d.comments) || []).forEach(c => {
+    const it = document.createElement('div');
+    it.className = 'comment-item';
+    const b = document.createElement('b');
+    b.textContent = (c.username || 'غريب') + ': ';
+    it.appendChild(b);
+    it.appendChild(document.createTextNode(c.body));
+    box.appendChild(it);
+  });
+}
+
+async function loadFeed() {
+  const box = $('#feedList');
+  if (!box || !token) return;
+  const r = await fetch('/api/posts?token=' + encodeURIComponent(token) + '&limit=30');
+  const d = await r.json().catch(() => null);
+  const posts = (d && d.posts) || [];
+  box.innerHTML = '';
+  posts.forEach(p => box.appendChild(postEl(p, mySid)));
+  const empty = $('#feedEmpty');
+  if (empty) empty.style.display = posts.length ? 'none' : 'block';
+}
+
+let postImage = null;
+$('#postImageBtn') && ($('#postImageBtn').onclick = async () => {
+  const id = await pickAndUploadImage();
+  if (id) { postImage = id; toast('الصورة اتحملت — دوس نشر'); }
+});
+$('#postSend') && ($('#postSend').onclick = async () => {
+  const body = ($('#postBody').value || '').trim();
+  if (!body && !postImage) return;
+  const btn = $('#postSend');
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/posts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, body, image: postImage }) });
+    const d = await r.json().catch(() => null);
+    if (d && d.ok) { $('#postBody').value = ''; postImage = null; toast('اتنشر'); await loadFeed(); }
+    else if (d && d.error === 'moderated') toast('المنشور فيه كلام غير مناسب');
+    else toast('مش قادر أنشر — جرب تاني');
+  } catch (_) { toast('الشبكة ضعيفة'); }
+  btn.disabled = false;
+});

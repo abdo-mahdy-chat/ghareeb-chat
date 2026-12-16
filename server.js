@@ -728,6 +728,164 @@ app.post('/api/communities/create', async (req, res) => {
   res.json({ ok: true, community: row });
 });
 
+/* ================= المنشورات ================= */
+const BAD_WORDS = ['كلب','حمار','غبي','تافه','حقير','قذر','شرموط','خرا','زبالة','قذر'];
+
+function moderate(text) {
+  const t = String(text || '').toLowerCase();
+  const hit = BAD_WORDS.find(w => t.includes(w));
+  return hit || null;
+}
+
+app.get('/api/posts', async (req, res) => {
+  const sid = sidFromToken(req) || '';
+  res.set('cache-control', 'no-store');
+  const rows = await db.listPosts(sid, Math.min(Number(req.query.limit) || 20, 50), req.query.community || null);
+  res.json({ ok: true, posts: rows || [] });
+});
+
+app.post('/api/posts', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const body = String((req.body && req.body.body) || '').trim().slice(0, 2000);
+  const image = (req.body && req.body.image) ? String(req.body.image).slice(0, 64) : null;
+  const community = (req.body && req.body.community) ? String(req.body.community).slice(0, 40) : null;
+  if (!body && !image) return res.status(400).json({ ok: false, error: 'empty' });
+  const bad = moderate(body);
+  if (bad) {
+    await db.logModeration(sid, 'blocked_post', body, bad);
+    return res.status(400).json({ ok: false, error: 'moderated' });
+  }
+  const row = await db.createPost(sid, body, image, community);
+  if (!row) return res.status(500).json({ ok: false, error: 'db' });
+  const pts = await db.addPoints(sid, 10, 'post');
+  await db.grantBadges(sid, pts);
+  res.json({ ok: true, post: row, points: pts });
+});
+
+app.post('/api/posts/:id/like', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const id = Number(req.params.id);
+  if (!id) return res.status(400).json({ ok: false, error: 'bad_id' });
+  const r = await db.toggleLike(id, sid);
+  if (r.liked && r.owner && r.owner !== sid) {
+    await db.addNotification(r.owner, 'like', 'حد عمل إعجاب بمنشورك', '/', sid);
+    await db.addPoints(r.owner, 2, 'like');
+  }
+  res.json({ ok: true, liked: r.liked });
+});
+
+app.post('/api/posts/:id/save', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const r = await db.toggleSave(Number(req.params.id), sid);
+  res.json({ ok: true, saved: r.saved });
+});
+
+app.get('/api/posts/:id/comments', async (req, res) => {
+  const rows = await db.listComments(Number(req.params.id));
+  res.set('cache-control', 'no-store');
+  res.json({ ok: true, comments: rows || [] });
+});
+
+app.post('/api/posts/:id/comments', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const body = String((req.body && req.body.body) || '').trim().slice(0, 600);
+  if (!body) return res.status(400).json({ ok: false, error: 'empty' });
+  const bad = moderate(body);
+  if (bad) { await db.logModeration(sid, 'blocked_comment', body, bad); return res.status(400).json({ ok: false, error: 'moderated' }); }
+  const r = await db.addComment(Number(req.params.id), sid, body);
+  if (r.owner && r.owner !== sid) {
+    await db.addNotification(r.owner, 'comment', 'حد علّق على منشورك', '/', sid);
+    await db.addPoints(r.owner, 3, 'comment');
+  }
+  await db.addPoints(sid, 5, 'comment');
+  res.json({ ok: true, comment: r.row });
+});
+
+app.delete('/api/posts/:id', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const okDel = await db.deletePost(Number(req.params.id), sid);
+  res.json({ ok: okDel });
+});
+
+/* ================= الإشعارات ================= */
+app.get('/api/notifications', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  res.set('cache-control', 'no-store');
+  const rows = await db.listNotifications(sid, 30);
+  const unread = await db.unreadCount(sid);
+  res.json({ ok: true, notifications: rows || [], unread });
+});
+
+app.post('/api/notifications/read', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  await db.markNotifications(sid, req.body && req.body.id ? Number(req.body.id) : null);
+  res.json({ ok: true });
+});
+
+app.delete('/api/notifications/:id', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  await db.deleteNotification(sid, Number(req.params.id));
+  res.json({ ok: true });
+});
+
+/* ================= النقاط والمتصدرين ================= */
+app.get('/api/me/points', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const points = await db.totalPoints(sid);
+  await db.grantBadges(sid, points);
+  const badges = await db.userBadges(sid);
+  const level = points >= 2000 ? 'أسطورة' : points >= 500 ? 'خبير' : points >= 100 ? 'نشط' : 'مبتدئ';
+  res.json({ ok: true, points, level, badges: badges || [] });
+});
+
+app.get('/api/leaderboard', async (req, res) => {
+  const period = String(req.query.period || 'all');
+  const days = period === 'week' ? 7 : period === 'month' ? 30 : null;
+  const rows = await db.leaderboard(10, days);
+  res.set('cache-control', 'no-store');
+  res.json({ ok: true, period, top: rows || [] });
+});
+
+/* ================= الفعاليات ================= */
+app.get('/api/events', async (req, res) => {
+  res.set('cache-control', 'no-store');
+  res.json({ ok: true, events: (await db.listEvents(20)) || [] });
+});
+
+app.post('/api/events', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const title = String((req.body && req.body.title) || '').trim().slice(0, 120);
+  if (title.length < 3) return res.status(400).json({ ok: false, error: 'bad_title' });
+  const row = await db.createEvent(title, (req.body && req.body.body) || '', (req.body && req.body.image) || null, (req.body && req.body.startsAt) || null, sid);
+  res.json({ ok: Boolean(row), event: row });
+});
+
+app.post('/api/events/:id/join', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const r = await db.toggleEventMember(Number(req.params.id), sid);
+  res.json({ ok: true, joined: r.joined });
+});
+
+/* ================= البحث ================= */
+app.get('/api/search', async (req, res) => {
+  const term = String(req.query.q || '').trim();
+  if (term.length < 2) return res.json({ ok: true, posts: [], people: [], communities: [] });
+  const r = await db.searchAll(term, 10);
+  res.set('cache-control', 'no-store');
+  res.json({ ok: true, ...r });
+});
+
 /* ---------------- محادثات محفوظة ---------------- */
 /* ---------------- حظر وإبلاغ ---------------- */
 app.post('/api/block', async (req, res) => {

@@ -1,0 +1,20 @@
+const puppeteer=require('puppeteer-core');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+  const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+  const p=await b.newPage(); await p.setViewport({width:400,height:860,isMobile:true});
+  await p.setUserAgent('Mozilla/5.0 (Linux; Android 13) Chrome/120 Mobile Safari/537.36');
+  await p.goto('http://127.0.0.1:4049/',{waitUntil:'domcontentloaded'}); await sleep(1600);
+  await p.click('#btnNewRoom'); await sleep(500);
+  await p.type('#nrName','غرفة الشغل الحر'); await p.type('#nrIcon','💼'); await p.type('#nrDesc','شغل وفريلانس');
+  await p.click('#nrCreate'); await sleep(2500);
+  const st = await p.evaluate(()=>({screen:document.querySelector('.screen.active').id, room:document.querySelector('#commName').textContent, modal:document.querySelector('#modal-newroom').classList.contains('on'), note:document.querySelector('#nrNote').textContent}));
+  console.log('after create:', JSON.stringify(st));
+  await p.type('#commInput','أول رسالة في الغرفة الجديدة'); await p.click('#commForm button[type=submit], #commForm .send');
+  await sleep(1500);
+  await p.evaluate(()=>document.querySelector('#btnCommBack').click()); await sleep(1200);
+  const rooms = await p.evaluate(()=>[...document.querySelectorAll('#commList .comm-card')].map(c=>c.querySelector('b').textContent+' | '+c.querySelector('.comm-meta').textContent));
+  console.log('rooms('+rooms.length+'):', JSON.stringify(rooms));
+  await p.screenshot({path:'/tmp/newroom.png'});
+  await b.close(); process.exit(0);
+})().catch(e=>{console.error('FAIL',e.message);process.exit(1)});
