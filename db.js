@@ -451,7 +451,7 @@ async function deleteCommunityMessage(id) {
 
 async function getProfile(sid) {
   if (!ok) return mem.profiles.get(sid) || null;
-  const r = await q('select username, bio, interests, avatar, privacy from profiles where sid=$1', [sid]);
+  const r = await q('select username, bio, interests, avatar, cover, verified, privacy from profiles where sid=$1', [sid]);
   return r && r.rows[0] ? r.rows[0] : null;
 }
 async function getPublicProfile(sid) {
