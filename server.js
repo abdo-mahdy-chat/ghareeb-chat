@@ -1090,6 +1090,20 @@ app.post('/api/help/tickets', rateLimit('ticket', 5, 3600000), async (req, res) 
   res.json({ ok: Boolean(row), ticket: row });
 });
 
+app.get('/api/admin/deleted-posts', requireAdmin, async (req, res) => {
+  try { res.json({ ok: true, posts: (await db.listDeletedPosts(30)) || [] }); }
+  catch (e) { res.status(500).json({ ok: false, error: 'db' }); }
+});
+
+app.post('/api/admin/post-restore', requireAdmin, async (req, res) => {
+  try {
+    const id = Number(req.body && req.body.id);
+    if (!id) return res.status(400).json({ ok: false, error: 'bad_id' });
+    const done = await db.restorePost(id);
+    res.json({ ok: done });
+  } catch (e) { res.status(500).json({ ok: false, error: 'db' }); }
+});
+
 app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
   try {
     const t = await db.totals();
