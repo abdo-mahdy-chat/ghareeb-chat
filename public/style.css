@@ -446,3 +446,40 @@ body.light .sheet-actions{background:#fff;border-color:#D4D4D8}
 /* توحيد اتجاه الرسايل في الغرف والمحادثات: رسايلي دايمًا يمين، الباقي شمال */
 .live-chat .msg.me,#commMessages .msg.me,#threadMessages .msg.me{margin-left:auto !important;margin-right:0 !important}
 .live-chat .msg.them,#commMessages .msg.them,#threadMessages .msg.them{margin-right:auto !important;margin-left:0 !important}
+
+
+/* ---------- ستيكر وإيموجي كبير ---------- */
+.msg-body.emoji-only {
+  font-size: 46px;
+  line-height: 1.15;
+  background: none !important;
+  padding: 2px 0;
+}
+.sticker-sheet {
+  position: fixed;
+  inset-inline: 8px;
+  bottom: 78px;
+  z-index: 60;
+  background: #1b1b1f;
+  border: 1px solid #33333a;
+  border-radius: 16px;
+  padding: 10px;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  max-height: 46vh;
+  overflow-y: auto;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+}
+body.light .sticker-sheet { background: #fff; border-color: #e3e3e8; }
+.sticker-sheet button {
+  font-size: 27px;
+  background: #26262c;
+  border: 0;
+  border-radius: 12px;
+  padding: 8px 0;
+  cursor: pointer;
+  line-height: 1;
+}
+body.light .sticker-sheet button { background: #f2f2f6; }
+.sticker-sheet button:active { transform: scale(.94); }

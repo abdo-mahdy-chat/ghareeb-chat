@@ -963,6 +963,7 @@ function addThreadMsg(text, cls, at, image, audio) {
   if (image) body.appendChild(imgEl(image));
   if (audio) body.appendChild(audioEl(audio));
   if (!text && !image && !audio) { body.textContent = 'رسالة مش متاحة'; body.style.opacity = '.6'; }
+  applyEmojiClass(el);
   box.appendChild(el);
   box.scrollTop = box.scrollHeight;
 }
@@ -1248,6 +1249,7 @@ function commMsgEl(x, mine) {
   if (x.image) { bodyEl.appendChild(imgEl(x.image)); }
   if (x.audio) { bodyEl.appendChild(audioEl(x.audio)); }
   if (!x.text && !x.image && !x.audio) { bodyEl.textContent = 'رسالة مش متاحة'; bodyEl.style.opacity = '.6'; }
+  applyEmojiClass(el);
   el.onclick = () => setCommReply(x);
   return el;
 }
@@ -1518,3 +1520,60 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   });
 }
+
+
+/* ---------- ستيكر وإيموجي كبير ---------- */
+const STICKERS = ['😀','😂','🥰','😍','😎','🤔','😴','😡','😭','🤯','😱','🤗','👍','👏','🙏','💪','🔥','❤️','💔','✨','🎉','🎊','☕','🍕','⚽','🎮','🎵','🌹','🌙','☀️','💯','👀','🤝','✌️','🫡','😂😂','🔥🔥'];
+
+function emojiOnlyText(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 16) return false;
+  if (/[\p{L}\p{N}]/u.test(t)) return false;          // فيه حروف أو أرقام؟ يبقى نص عادي
+  return /\p{Extended_Pictographic}/u.test(t);
+}
+
+function applyEmojiClass(el) {
+  const body = el.querySelector('.msg-body') || el;
+  const txt = (body.textContent || '').trim();
+  if (emojiOnlyText(txt)) body.classList.add('emoji-only');
+}
+
+function stickerSheet(onPick) {
+  document.querySelectorAll('.sticker-sheet').forEach(x => x.remove());
+  const box = document.createElement('div');
+  box.className = 'sticker-sheet';
+  STICKERS.forEach(e => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = e;
+    b.onclick = () => { box.remove(); onPick(e); };
+    box.appendChild(b);
+  });
+  document.body.appendChild(box);
+  setTimeout(() => {
+    const close = (ev) => {
+      if (box.contains(ev.target)) return;
+      box.remove();
+      document.removeEventListener('click', close, true);
+    };
+    document.addEventListener('click', close, true);
+  }, 60);
+}
+
+$('#commSticker') && ($('#commSticker').onclick = () => {
+  if (!currentCommunity) return;
+  stickerSheet(e => wsSend({ type: 'communityMsg', id: currentCommunity, text: e }));
+});
+
+$('#threadSticker') && ($('#threadSticker').onclick = () => {
+  if (!threadPartner) return;
+  stickerSheet(async e => {
+    addThreadMsg(e, 'me', new Date().toISOString());
+    try {
+      await fetch('/api/chats/' + encodeURIComponent(threadPartner) + '/send', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token, text: e })
+      });
+    } catch (_) { toast('الشبكة ضعيفة — الرسالة اتبعتت لما ترجع'); }
+  });
+});
