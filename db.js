@@ -570,6 +570,20 @@ async function listPosts(sid, limit, community) {
   return r ? r.rows : null;
 }
 
+async function listDeletedPosts(limit) {
+  if (!ok) return mem.posts.filter(p => p.deleted).slice(-30).reverse();
+  const r = await q(`select p.id, p.sid, p.body, p.image, p.community, p.created_at, pr.username
+    from posts p left join profiles pr on pr.sid = p.sid
+    where p.deleted = true order by p.created_at desc limit $1`, [limit || 30]);
+  return r ? r.rows : null;
+}
+
+async function restorePost(id) {
+  if (!ok) { const p = mem.posts.find(x => x.id === Number(id)); if (p) p.deleted = false; return Boolean(p); }
+  const r = await q('update posts set deleted = false where id = $1', [id]);
+  return Boolean(r && r.rowCount);
+}
+
 async function deletePost(id, sid) {
   if (!ok) { const p = mem.posts.find(x => x.id === Number(id) && x.sid === sid); if (p) p.deleted = true; return Boolean(p); }
   const r = await q('update posts set deleted = true where id = $1 and sid = $2', [id, sid]);
