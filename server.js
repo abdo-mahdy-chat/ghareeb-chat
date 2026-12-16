@@ -917,6 +917,28 @@ app.post('/api/events/:id/join', async (req, res) => {
   res.json({ ok: true, joined: r.joined });
 });
 
+/* ================= إدارة موسّعة ================= */
+app.get('/api/admin/social', requireAdmin, async (req, res) => {
+  const posts = await db.listPosts('', 30, null);
+  const events = await db.listEvents(20);
+  res.json({ ok: true, posts: posts || [], events: events || [] });
+});
+
+app.post('/api/admin/post-delete', requireAdmin, async (req, res) => {
+  const id = Number(req.body && req.body.id);
+  const owner = await db.listPosts('', 500, null);
+  const row = (owner || []).find(p => Number(p.id) === id);
+  const okDel = row ? await db.deletePost(id, row.sid) : false;
+  res.json({ ok: okDel });
+});
+
+app.post('/api/admin/event-create', requireAdmin, async (req, res) => {
+  const title = String((req.body && req.body.title) || '').trim().slice(0, 120);
+  if (title.length < 3) return res.status(400).json({ ok: false, error: 'bad_title' });
+  const row = await db.createEvent(title, (req.body && req.body.body) || '', null, (req.body && req.body.startsAt) || null, 'admin');
+  res.json({ ok: Boolean(row), event: row });
+});
+
 /* ================= البحث ================= */
 app.get('/api/search', async (req, res) => {
   const term = String(req.query.q || '').trim();
