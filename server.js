@@ -1376,12 +1376,13 @@ app.post('/api/profile', async (req, res) => {
   const profile = { username, bio, interests, avatar, privacy };
   if (s) s.profile = profile;
   const saved = await db.saveProfile(sid, profile);
-  if (!saved) {
+  if (!saved && db.isReady()) {
     if (s) s.profile = Object.assign({}, s.profile || {}, profile);
     return res.status(503).json({ ok: false, error: 'not_saved', text: 'الملف ما اتحفظش في الداتابيز — جرب تاني', profile });
   }
-  if (s) s.profile = Object.assign({}, s.profile || {}, saved);
-  res.json({ ok: true, profile: saved, persistent: true });
+  const out = saved || profile;
+  if (s) s.profile = Object.assign({}, s.profile || {}, out);
+  res.json({ ok: true, profile: out, persistent: Boolean(saved) });
 });
 
 app.get('/api/stats', async (req, res) => {
