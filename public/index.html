@@ -20,6 +20,7 @@
   <header class="topbar">
     <div class="brand"><span class="brand-dot"></span>
       <span class="site-name">غريب</span>
+      <button class="btn ghost small bell" id="btnBell" type="button" title="الإشعارات" aria-label="الإشعارات">🔔<span id="notifBadge" class="bell-badge" style="display:none"></span></button>
       <button class="btn ghost small" id="btnTheme" type="button" title="الوضع الليلي/النهاري">☀️ نهاري</button>
       <button class="me-btn" id="btnProfileTop" title="ملفي الشخصي" aria-label="ملفي الشخصي">أ</button>
     </div>
@@ -41,6 +42,9 @@
     <nav class="side-nav" aria-label="القائمة الرئيسية">
       <div class="side-card">
       <button class="nav-item" data-nav="home"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg><span>الرئيسية</span></button>
+      <button class="nav-item" data-nav="profile"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20c0-3.9 3.4-6 7.5-6s7.5 2.1 7.5 6"/></svg><span>بروفايلي</span></button>
+      <button class="nav-item" data-nav="notifications"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5H4.5S6 13 6 9z"/><path d="M10 18a2 2 0 0 0 4 0"/></svg><span>الإشعارات</span></button>
+      <button class="nav-item" data-nav="search"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg><span>البحث</span></button>
       <button class="nav-item" data-nav="communities"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c0-3.6 2.9-5.6 6.5-5.6s6.5 2 6.5 5.6"/><path d="M17 11a3 3 0 1 0 0-6"/><path d="M18 20c0-2.6-1-4.3-2.6-5"/></svg><span>المجتمعات</span></button>
       <button class="nav-item" data-nav="rooms"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/></svg><span>الغرف</span></button>
       <button class="nav-item" data-nav="posts"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2l14 5V6L3 11z"/><path d="M17 9a3 3 0 0 1 0 6"/></svg><span>المنشورات</span></button>
@@ -212,6 +216,64 @@
         <p class="tiny" id="feedEmpty" style="display:none">مفيش منشورات لسه — كن أول واحد ينشر.</p>
       </div>
     </section>
+
+    <!-- ============ البروفايل ============ -->
+    <section id="screen-profile-page" class="screen">
+      <div class="chatbar"><div class="who"><span>ملفي الشخصي</span></div><button class="btn ghost" id="profEdit">تعديل</button></div>
+      <div class="prof-wrap">
+        <div class="prof-cover" id="profCover"></div>
+        <div class="prof-head">
+          <div class="prof-av" id="profAv">أ</div>
+          <div class="prof-id">
+            <h3 id="profName">غريب</h3>
+            <div class="prof-user" id="profUser">@—</div>
+            <div class="prof-bio" id="profBio"></div>
+          </div>
+        </div>
+        <div class="prof-points">
+          <div class="pp-box"><b id="profPoints">0</b><span>نقطة</span></div>
+          <div class="pp-box"><b id="profLevel">مبتدئ</b><span>المستوى</span></div>
+          <div class="pp-box"><b id="profPosts">0</b><span>منشور</span></div>
+        </div>
+        <div class="prof-badges" id="profBadges"></div>
+        <div class="tabs" id="profTabs">
+          <button class="tab on" data-tab="posts">منشوراتي</button>
+          <button class="tab" data-tab="badges">إنجازات</button>
+        </div>
+        <div id="profTabBody" class="prof-tab-body"></div>
+      </div>
+    </section>
+
+    <!-- ============ الإشعارات ============ -->
+    <section id="screen-notifications" class="screen">
+      <div class="chatbar"><div class="who"><span>الإشعارات</span></div><button class="btn ghost small" id="notifReadAll">تحديد الكل كمقروء</button></div>
+      <div class="notif-wrap"><div id="notifList"></div><p class="tiny" id="notifEmpty" style="display:none">مفيش إشعارات لسه.</p></div>
+    </section>
+
+    <!-- ============ المتصدرون ============ -->
+    <section id="screen-leaders" class="screen">
+      <div class="chatbar"><div class="who"><span>لوحة المتصدرين</span></div></div>
+      <div class="lead-wrap">
+        <div class="chips" id="leadPeriod">
+          <button class="chip on" data-period="week">هذا الأسبوع</button>
+          <button class="chip" data-period="month">هذا الشهر</button>
+          <button class="chip" data-period="all">كل الوقت</button>
+        </div>
+        <div id="leadList"></div>
+      </div>
+    </section>
+
+    <!-- ============ الفعاليات ============ -->
+    <section id="screen-events" class="screen">
+      <div class="chatbar"><div class="who"><span>الفعاليات</span></div></div>
+      <div class="ev-wrap"><div id="evList"></div><p class="tiny" id="evEmpty" style="display:none">مفيش فعاليات قادمة دلوقتي.</p></div>
+    </section>
+
+    <!-- ============ البحث ============ -->
+    <section id="screen-search" class="screen">
+      <div class="chatbar"><div class="who"><input id="searchInput" class="search-input" placeholder="ابحث عن منشورات أو مجتمعات…" maxlength="60"></div></div>
+      <div class="search-wrap"><div id="searchResults"></div></div>
+    </section>
     <!-- ============ thread (محادثة محفوظة) ============ -->
     <section id="screen-thread" class="screen">
       <div class="chatbar">
@@ -290,7 +352,7 @@
     <button data-nav="home" class="on"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg><span>الرئيسية</span></button>
     <button data-nav="communities"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c0-3.6 2.9-5.6 6.5-5.6s6.5 2 6.5 5.6"/><path d="M17 11a3 3 0 1 0 0-6"/><path d="M18 20c0-2.6-1-4.3-2.6-5"/></svg><span>المجتمعات</span></button>
     <button data-nav="posts"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2l14 5V6L3 11z"/><path d="M17 9a3 3 0 0 1 0 6"/></svg><span>المنشورات</span></button>
-    <button data-nav="settings"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/></svg><span>إعداداتي</span></button>
+    <button data-nav="profile"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/></svg><span>بروفايلي</span></button>
   </nav>
 
 

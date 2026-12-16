@@ -1436,7 +1436,7 @@ function paintMeAvatar(profile) {
   el.title = name ? 'ملفي: ' + name : 'ملفي الشخصي';
 }
 
-$('#btnProfileTop').onclick = () => $('#btnProfile').click();
+$('#btnProfileTop').onclick = () => navGo('profile');
 
 $('#btnProfile').onclick = async () => {
   openModal('#modal-profile');
@@ -1726,9 +1726,25 @@ function navGo(key) {
       loadFeed();
       break;
     case 'leaders':
+      show('leaders');
+      loadLeaders('week');
+      break;
     case 'events':
-      toast('قريبًا — بنجهّزه');
-      return;
+      show('events');
+      loadEvents();
+      break;
+    case 'profile':
+      show('profile-page');
+      loadProfilePage();
+      break;
+    case 'notifications':
+      show('notifications');
+      loadNotifications();
+      break;
+    case 'search':
+      show('search');
+      setTimeout(() => $('#searchInput') && $('#searchInput').focus(), 120);
+      break;
     case 'help': location.href = '/how'; return;
     case 'privacy': location.href = '/privacy'; return;
     case 'settings': $('#btnProfile') && $('#btnProfile').click(); break;
@@ -1898,3 +1914,186 @@ $('#postSend') && ($('#postSend').onclick = async () => {
   } catch (_) { toast('الشبكة ضعيفة'); }
   btn.disabled = false;
 });
+
+
+/* ================= البروفايل الكامل ================= */
+async function loadProfilePage() {
+  try {
+    const [pRes, ptsRes, postsRes] = await Promise.all([
+      fetch('/api/profile?token=' + encodeURIComponent(token)),
+      fetch('/api/me/points?token=' + encodeURIComponent(token)),
+      fetch('/api/posts?token=' + encodeURIComponent(token) + '&limit=50&mine=1')
+    ]);
+    const p = (await pRes.json().catch(() => ({}))).profile || {};
+    const pts = await ptsRes.json().catch(() => ({}));
+    const mine = (await postsRes.json().catch(() => ({}))).posts || [];
+    const name = p.username || 'غريب';
+    $('#profName').textContent = name;
+    $('#profUser').textContent = '@' + (p.username ? p.username.replace(/\s+/g, '') : 'ghareeb');
+    $('#profBio').textContent = p.bio || 'مفيش نبذة لسه — ضيفها من «تعديل».';
+    $('#profAv').textContent = p.avatar || name.slice(0, 1);
+    $('#profPoints').textContent = pts.points || 0;
+    $('#profLevel').textContent = pts.level || 'مبتدئ';
+    $('#profPosts').textContent = mine.length;
+    const badges = $('#profBadges');
+    badges.innerHTML = '';
+    (pts.badges || []).forEach(b => {
+      const el = document.createElement('span');
+      el.className = 'badge-pill';
+      el.textContent = (b.icon || '🏅') + ' ' + b.name;
+      badges.appendChild(el);
+    });
+    window.__profData = { mine, badges: pts.badges || [] };
+    renderProfTab('posts');
+  } catch (_) {}
+}
+
+function renderProfTab(tab) {
+  const box = $('#profTabBody');
+  if (!box) return;
+  const d = window.__profData || { mine: [], badges: [] };
+  box.innerHTML = '';
+  if (tab === 'posts') {
+    if (!d.mine.length) { box.innerHTML = '<p class="tiny">مفيش منشورات لسه — انشر أول واحد من صفحة المنشورات.</p>'; return; }
+    d.mine.forEach(p => box.appendChild(postEl(p, mySid)));
+  } else {
+    if (!d.badges.length) { box.innerHTML = '<p class="tiny">لسه مفيش شارات — اجمع نقاط بالنشر والتعليق.</p>'; return; }
+    const wrap = document.createElement('div');
+    wrap.className = 'prof-badges';
+    d.badges.forEach(b => { const el = document.createElement('span'); el.className = 'badge-pill'; el.textContent = (b.icon || '🏅') + ' ' + b.name; wrap.appendChild(el); });
+    box.appendChild(wrap);
+  }
+}
+
+document.querySelectorAll('#profTabs .tab').forEach(t => {
+  t.onclick = () => {
+    document.querySelectorAll('#profTabs .tab').forEach(x => x.classList.toggle('on', x === t));
+    renderProfTab(t.dataset.tab);
+  };
+});
+$('#profEdit') && ($('#profEdit').onclick = () => $('#btnProfile') && $('#btnProfile').click());
+
+/* ================= الإشعارات ================= */
+async function loadNotifications() {
+  const box = $('#notifList');
+  if (!box) return;
+  const r = await fetch('/api/notifications?token=' + encodeURIComponent(token));
+  const d = await r.json().catch(() => null);
+  const list = (d && d.notifications) || [];
+  box.innerHTML = '';
+  list.forEach(n => {
+    const el = document.createElement('div');
+    el.className = 'notif-item' + (n.read ? '' : ' unread');
+    el.innerHTML = '<div class="notif-body"><div class="nb"></div><div class="notif-time"></div></div><button class="notif-del" title="حذف">✕</button>';
+    el.querySelector('.nb').textContent = n.body || '';
+    el.querySelector('.notif-time').textContent = timeAgo(n.created_at);
+    el.querySelector('.notif-del').onclick = async (ev) => {
+      ev.stopPropagation();
+      await fetch('/api/notifications/' + n.id, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
+      el.remove();
+    };
+    box.appendChild(el);
+  });
+  const empty = $('#notifEmpty');
+  if (empty) empty.style.display = list.length ? 'none' : 'block';
+  setNotifBadge((d && d.unread) || 0);
+}
+function setNotifBadge(n) {
+  const b = $('#notifBadge');
+  if (b) { b.textContent = n > 0 ? String(n) : ''; b.style.display = n > 0 ? 'inline-grid' : 'none'; }
+}
+$('#notifReadAll') && ($('#notifReadAll').onclick = async () => {
+  await fetch('/api/notifications/read', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
+  await loadNotifications();
+});
+
+/* ================= المتصدرون ================= */
+async function loadLeaders(period) {
+  const box = $('#leadList');
+  if (!box) return;
+  const r = await fetch('/api/leaderboard?period=' + (period || 'week'));
+  const d = await r.json().catch(() => null);
+  const top = (d && d.top) || [];
+  box.innerHTML = '';
+  if (!top.length) { box.innerHTML = '<p class="tiny">لسه مفيش نقاط — النشاط بيبدأ يتحسب مع أول منشور أو تعليق.</p>'; return; }
+  top.forEach((row, i) => {
+    const el = document.createElement('div');
+    el.className = 'lead-item';
+    el.innerHTML = '<div class="lead-rank"></div><div class="lead-name"></div><div class="lead-pts"></div>';
+    el.querySelector('.lead-rank').textContent = i + 1;
+    el.querySelector('.lead-name').textContent = row.sid === mySid ? 'أنا' : ('عضو ' + String(row.sid).slice(0, 4));
+    el.querySelector('.lead-pts').textContent = row.points + ' نقطة';
+    box.appendChild(el);
+  });
+}
+document.querySelectorAll('#leadPeriod .chip').forEach(c => {
+  c.onclick = () => {
+    document.querySelectorAll('#leadPeriod .chip').forEach(x => x.classList.toggle('on', x === c));
+    loadLeaders(c.dataset.period);
+  };
+});
+
+/* ================= الفعاليات ================= */
+async function loadEvents() {
+  const box = $('#evList');
+  if (!box) return;
+  const r = await fetch('/api/events');
+  const d = await r.json().catch(() => null);
+  const list = (d && d.events) || [];
+  box.innerHTML = '';
+  list.forEach(e => {
+    const el = document.createElement('div');
+    el.className = 'ev-card';
+    el.innerHTML = '<h4></h4><div class="ev-meta"></div><div class="ev-body"></div><button class="btn primary small" style="margin-top:8px">شارك</button>';
+    el.querySelector('h4').textContent = e.title;
+    el.querySelector('.ev-meta').textContent = (e.starts_at ? new Date(e.starts_at).toLocaleString('ar-EG') : 'الموعد قريب') + ' · ' + (e.members || 0) + ' مشارك';
+    el.querySelector('.ev-body').textContent = e.body || '';
+    el.querySelector('button').onclick = async (ev) => {
+      const rr = await fetch('/api/events/' + e.id + '/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
+      const dd = await rr.json().catch(() => null);
+      if (dd && dd.ok) { toast(dd.joined ? 'اتسجلت في الفعالية' : 'اتشالت مشاركتك'); loadEvents(); }
+    };
+    box.appendChild(el);
+  });
+  const empty = $('#evEmpty');
+  if (empty) empty.style.display = list.length ? 'none' : 'block';
+}
+
+/* ================= البحث ================= */
+async function runSearch() {
+  const q = ($('#searchInput').value || '').trim();
+  const box = $('#searchResults');
+  if (!box) return;
+  if (q.length < 2) { box.innerHTML = ''; return; }
+  const r = await fetch('/api/search?q=' + encodeURIComponent(q));
+  const d = await r.json().catch(() => null);
+  box.innerHTML = '';
+  const add = (title, items, render) => {
+    if (!items || !items.length) return;
+    const h = document.createElement('h4');
+    h.textContent = title;
+    h.style.margin = '10px 0 6px';
+    box.appendChild(h);
+    items.forEach(it => { const el = document.createElement('div'); el.className = 'search-hit'; render(el, it); box.appendChild(el); });
+  };
+  add('منشورات', d && d.posts, (el, it) => { el.textContent = it.body || '(صورة)'; });
+  add('أشخاص', d && d.people, (el, it) => { el.textContent = it.username || it.sid.slice(0, 6); });
+  add('مجتمعات', d && d.communities, (el, it) => { el.textContent = (it.icon || '💬') + ' ' + it.name; });
+  if (!box.children.length) box.innerHTML = '<p class="tiny">مفيش نتايج.</p>';
+}
+$('#searchInput') && $('#searchInput').addEventListener('input', () => {
+  clearTimeout(window.__searchT);
+  window.__searchT = setTimeout(runSearch, 300);
+});
+
+
+$('#btnBell') && ($('#btnBell').onclick = () => navGo('notifications'));
+/* تحديث عدّاد الإشعارات كل دقيقة */
+async function refreshNotifBadge() {
+  try {
+    const r = await fetch('/api/notifications?token=' + encodeURIComponent(token));
+    const d = await r.json().catch(() => null);
+    if (d && d.ok) setNotifBadge(d.unread || 0);
+  } catch (_) {}
+}
+if (token) { setTimeout(refreshNotifBadge, 2500); setInterval(refreshNotifBadge, 60000); }

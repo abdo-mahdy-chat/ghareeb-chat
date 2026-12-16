@@ -740,8 +740,10 @@ function moderate(text) {
 app.get('/api/posts', async (req, res) => {
   const sid = sidFromToken(req) || '';
   res.set('cache-control', 'no-store');
-  const rows = await db.listPosts(sid, Math.min(Number(req.query.limit) || 20, 50), req.query.community || null);
-  res.json({ ok: true, posts: rows || [] });
+  let rows = await db.listPosts(sid, Math.min(Number(req.query.limit) || 20, 50), req.query.community || null);
+  rows = rows || [];
+  if (req.query.mine && sid) rows = rows.filter(x => x.sid === sid);
+  res.json({ ok: true, posts: rows });
 });
 
 app.post('/api/posts', async (req, res) => {
