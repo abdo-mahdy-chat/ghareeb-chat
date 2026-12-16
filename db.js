@@ -121,6 +121,13 @@ async function migrate() {
       auth text not null,
       created_at timestamptz not null default now()
     );
+    create table if not exists user_push_subs(
+      endpoint text primary key,
+      sid text not null,
+      p256dh text,
+      auth text,
+      created_at timestamptz not null default now()
+    );
     create table if not exists device_profiles(
       device_id text primary key,
       sid text not null,
@@ -459,6 +466,24 @@ async function getProfile(sid) {
   const r = await q('select username, bio, interests, avatar, privacy from profiles where sid=$1', [sid]);
   return r && r.rows[0] ? r.rows[0] : null;
 }
+/* ===== اشتراكات إشعارات المستخدمين (غير اشتراكات الأدمن) ===== */
+async function saveUserPushSub(sid, sub) {
+  if (!sid || !sub || !sub.endpoint || !sub.keys) return null;
+  if (!ok) { mem.userPush.set(sub.endpoint, { sid, endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth }); return true; }
+  return q(`insert into user_push_subs(endpoint, sid, p256dh, auth) values ($1,$2,$3,$4)
+           on conflict (endpoint) do update set sid=excluded.sid, p256dh=excluded.p256dh, auth=excluded.auth`,
+    [sub.endpoint, sid, sub.keys.p256dh, sub.keys.auth]);
+}
+async function listUserPushSubs(sid) {
+  if (!ok) return [...mem.userPush.values()].filter(x => x.sid === sid);
+  const r = await q('select endpoint, p256dh, auth from user_push_subs where sid=$1', [sid]);
+  return r ? r.rows : [];
+}
+async function removeUserPushSub(endpoint) {
+  if (!ok) { mem.userPush.delete(endpoint); return true; }
+  return q('delete from user_push_subs where endpoint=$1', [endpoint]);
+}
+
 /* ===== هوية الجهاز: البروفايل يفضل مع صاحبه حتى بعد الخروج ===== */
 async function bindDevice(deviceId, sid) {
   if (!deviceId) return null;
@@ -577,6 +602,7 @@ const memRoomsLocal = new Map();
 const mem = {
   profiles: new Map(),
   devices: new Map(),
+  userPush: new Map(),
   posts: [], pid: 0,
   likes: new Set(), saves: new Set(), comments: [], cid: 0,
   notifs: [], nid: 0, points: [], badges: new Set(),
@@ -903,6 +929,6 @@ async function createTicket(sid, subject, body) {
   return r ? r.rows[0] : null;
 }
 
-module.exports = { bindDevice, adoptProfile, getPublicProfile, setProfileMedia, listDeletedPosts, restorePost, analyticsSummary, moderationLog, listTickets, allTickets, inviteStats, ensureInvite, bumpInvite, setCommunityCover, createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+module.exports = { saveUserPushSub, listUserPushSubs, removeUserPushSub, bindDevice, adoptProfile, getPublicProfile, setProfileMedia, listDeletedPosts, restorePost, analyticsSummary, moderationLog, listTickets, allTickets, inviteStats, ensureInvite, bumpInvite, setCommunityCover, createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, createCommunity, communityExists, requestJoin, listRequests, approveRequest, communityInfo, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, hideCommunityMessage, deleteCommunityMessageForAll, isReady: () => ok };

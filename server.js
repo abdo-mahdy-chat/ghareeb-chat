@@ -250,6 +250,25 @@ async function pushToAdmins(payload) {
   return { sent, total: subs.length, results };
 }
 
+async function pushToUser(sid, payload) {
+  if (!sid) return { sent: 0, total: 0 };
+  if (!(await ensurePush())) return { sent: 0, total: 0 };
+  let subs = [];
+  try { subs = await db.listUserPushSubs(sid); } catch (_) { return { sent: 0, total: 0 }; }
+  const body = JSON.stringify({ icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', ...payload });
+  const options = { TTL: 3600, urgency: 'high' };
+  let sent = 0;
+  for (const s of subs) {
+    const sub = { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } };
+    try { await webpush.sendNotification(sub, body, options); sent += 1; }
+    catch (e) {
+      const code = e && e.statusCode;
+      if (code === 404 || code === 410) { try { await db.removeUserPushSub(s.endpoint); } catch (_) {} }
+    }
+  }
+  return { sent, total: subs.length };
+}
+
 const COUNTRIES = {
   EG: 'مصر', SA: 'السعودية', AE: 'الإمارات', KW: 'الكويت', QA: 'قطر', BH: 'البحرين',
   OM: 'عمان', JO: 'الأردن', MA: 'المغرب', DZ: 'الجزائر', TN: 'تونس', LY: 'ليبيا',
@@ -915,6 +934,7 @@ app.post('/api/posts/:id/like', rateLimit('like', 60, 60000), async (req, res) =
   if (r.liked && r.owner && r.owner !== sid) {
     await db.addNotification(r.owner, 'like', 'حد عمل إعجاب بمنشورك', '/', sid);
     await db.addPoints(r.owner, 2, 'like');
+    pushToUser(r.owner, { title: 'غريب', body: 'حد عمل إعجاب بمنشورك', url: '/' }).catch(() => {});
   }
   res.json({ ok: true, liked: r.liked });
 });
@@ -943,6 +963,7 @@ app.post('/api/posts/:id/comments', rateLimit('comment', 20, 60000), async (req,
   if (r.owner && r.owner !== sid) {
     await db.addNotification(r.owner, 'comment', 'حد علّق على منشورك', '/', sid);
     await db.addPoints(r.owner, 3, 'comment');
+    pushToUser(r.owner, { title: 'غريب', body: 'حد علّق على منشورك', url: '/' }).catch(() => {});
   }
   await db.addPoints(sid, 5, 'comment');
   res.json({ ok: true, comment: r.row });
@@ -1518,6 +1539,44 @@ app.get('/api/admin/visitors', (req, res) => {
 });
 
 /* ---------------- إشعارات الإدارة ---------------- */
+app.get('/api/push/key', async (req, res) => {
+  res.set('cache-control', 'no-store');
+  const wp = await ensurePush();
+  if (!wp) return res.status(503).json({ ok: false, error: 'push_disabled' });
+  res.json({ ok: true, key: vapidPub });
+});
+
+app.get('/api/push/status', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const wp = await ensurePush();
+  let count = 0;
+  try { count = (await db.listUserPushSubs(sid)).length; } catch (_) {}
+  res.set('cache-control', 'no-store');
+  res.json({ ok: true, enabled: Boolean(wp), count });
+});
+
+app.post('/api/push/subscribe', rateLimit('pushsub', 20, 60000), async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const sub = req.body && req.body.subscription;
+  if (!sub || !sub.endpoint || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) {
+    return res.status(400).json({ ok: false, error: 'bad_payload' });
+  }
+  const saved = await db.saveUserPushSub(sid, sub);
+  if (!saved) return res.status(503).json({ ok: false, error: 'not_saved' });
+  res.json({ ok: true });
+});
+
+app.post('/api/push/unsubscribe', rateLimit('pushunsub', 20, 60000), async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const endpoint = req.body && req.body.endpoint;
+  if (!endpoint) return res.status(400).json({ ok: false, error: 'bad_payload' });
+  await db.removeUserPushSub(String(endpoint));
+  res.json({ ok: true });
+});
+
 app.get('/api/admin/push/key', requireAdmin, async (req, res) => {
   const wp = await ensurePush();
   res.set('cache-control', 'no-store');
