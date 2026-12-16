@@ -121,6 +121,11 @@ async function migrate() {
       auth text not null,
       created_at timestamptz not null default now()
     );
+    create table if not exists device_profiles(
+      device_id text primary key,
+      sid text not null,
+      updated_at timestamptz not null default now()
+    );
     create table if not exists profiles(
       sid text primary key,
       username text, bio text, interests text, avatar text, privacy text,
@@ -454,6 +459,47 @@ async function getProfile(sid) {
   const r = await q('select username, bio, interests, avatar, privacy from profiles where sid=$1', [sid]);
   return r && r.rows[0] ? r.rows[0] : null;
 }
+/* ===== هوية الجهاز: البروفايل يفضل مع صاحبه حتى بعد الخروج ===== */
+async function bindDevice(deviceId, sid) {
+  if (!deviceId) return null;
+  if (!ok) {
+    const prev = mem.devices.get(deviceId);
+    if (prev && prev !== sid && mem.profiles.has(prev) && !mem.profiles.has(sid)) {
+      mem.profiles.set(sid, mem.profiles.get(prev));
+      mem.profiles.delete(prev);
+    }
+    mem.devices.set(deviceId, sid);
+    return prev || null;
+  }
+  try {
+    const r = await q('select sid from device_profiles where device_id=$1', [deviceId]);
+    const prev = r && r.rows[0] ? r.rows[0].sid : null;
+    if (prev && prev !== sid) {
+      // ننقل صف البروفايل للجلسة الجديدة لو الجديدة ملهاش بروفايل
+      await q(`update profiles set sid=$1 where sid=$2 and not exists(select 1 from profiles where sid=$1)`, [sid, prev]);
+    }
+    await q(`insert into device_profiles(device_id, sid, updated_at) values ($1,$2,now())
+             on conflict (device_id) do update set sid=excluded.sid, updated_at=now()`, [deviceId, sid]);
+    return prev;
+  } catch (_) { return null; }
+}
+
+async function adoptProfile(fromSid, toSid) {
+  if (!fromSid || !toSid || fromSid === toSid) return false;
+  if (!ok) {
+    if (mem.profiles.has(fromSid) && !mem.profiles.has(toSid)) {
+      mem.profiles.set(toSid, mem.profiles.get(fromSid));
+      mem.profiles.delete(fromSid);
+      return true;
+    }
+    return false;
+  }
+  try {
+    const r = await q(`update profiles set sid=$2 where sid=$1 and not exists(select 1 from profiles where sid=$2)`, [fromSid, toSid]);
+    return Boolean(r && r.rowCount);
+  } catch (_) { return false; }
+}
+
 async function getPublicProfile(sid) {
   if (!ok) return mem.profiles.get(sid) || null;
   const r = await q('select username, bio, avatar, cover, verified from profiles where sid=$1', [sid]);
@@ -530,6 +576,7 @@ async function removePushSub(endpoint) {
 const memRoomsLocal = new Map();
 const mem = {
   profiles: new Map(),
+  devices: new Map(),
   posts: [], pid: 0,
   likes: new Set(), saves: new Set(), comments: [], cid: 0,
   notifs: [], nid: 0, points: [], badges: new Set(),
@@ -856,6 +903,6 @@ async function createTicket(sid, subject, body) {
   return r ? r.rows[0] : null;
 }
 
-module.exports = { getPublicProfile, setProfileMedia, listDeletedPosts, restorePost, analyticsSummary, moderationLog, listTickets, allTickets, inviteStats, ensureInvite, bumpInvite, setCommunityCover, createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+module.exports = { bindDevice, adoptProfile, getPublicProfile, setProfileMedia, listDeletedPosts, restorePost, analyticsSummary, moderationLog, listTickets, allTickets, inviteStats, ensureInvite, bumpInvite, setCommunityCover, createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, createCommunity, communityExists, requestJoin, listRequests, approveRequest, communityInfo, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, hideCommunityMessage, deleteCommunityMessageForAll, isReady: () => ok };

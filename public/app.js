@@ -3,6 +3,17 @@
 const $ = sel => document.querySelector(sel);
 const $$ = sel => [...document.querySelectorAll(sel)];
 
+const deviceId = (function () {
+  try {
+    let d = localStorage.getItem('rc_device');
+    if (!d || !/^[a-f0-9]{16,64}$/i.test(d)) {
+      d = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(b => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('rc_device', d);
+    }
+    return d;
+  } catch (_) { return null; }
+})();
+
 let token = (function () {
   try {
     const t = localStorage.getItem('rc_token');
@@ -338,7 +349,7 @@ async function boot() {
   const res = await fetch('/api/session', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token, invite, page: true })
+    body: JSON.stringify({ token, invite, page: true, device: deviceId })
   });
   const data = await res.json().catch(() => ({}));
   if (!data || !data.token) {

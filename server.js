@@ -604,7 +604,7 @@ function communityBucket(id) {
 }
 
 /* ------------------------------------------------------------------- http */
-app.post('/api/session', (req, res) => {
+app.post('/api/session', async (req, res) => {
   const token = (req.body && req.body.token) || null;
   const invite = (req.body && req.body.invite) || null;
   const override = (req.body && req.body.country) || null;
@@ -626,6 +626,28 @@ app.post('/api/session', (req, res) => {
   if (!s) { s = createSession(countryFromReq(req), invite); created = true; if (invite) db.bumpInvite(String(invite).toUpperCase()).catch(() => {}); }
   s.ua = String(ua).slice(0, 200);
   s.ip = clientIp(req) || null;
+  // هوية الجهاز: نفس المتصفح يرجع له نفس الملف بعد الخروج أو قفل المتصفح
+  const device = (req.body && req.body.device) || req.query.device || null;
+  if (device && /^[a-f0-9]{16,64}$/i.test(String(device))) {
+    s.device = String(device);
+    try {
+      const prevSid = await db.bindDevice(s.device, s.id);
+      if (!prevSid && created) {
+        // أول مرة الجهاز يظهر: لو معاه توكن جلسة قديمة معروفة، نتبنى بروفايلها بدل ما يبدأ من الصفر
+        const oldTok = String((req.body && req.body.token) || req.query.token || '');
+        if (/^[a-f0-9]{16,64}$/i.test(oldTok)) {
+          try {
+            const row = await db.getSessionByToken(oldTok);
+            if (row && row.sid && row.sid !== s.id) await db.adoptProfile(row.sid, s.id);
+          } catch (_) {}
+        }
+      }
+      try {
+        const prof = await db.getProfile(s.id);
+        if (prof) s.profile = prof;
+      } catch (_) {}
+    } catch (_) {}
+  }
   const isTest = Boolean((req.body && req.body.test) || req.query.test || req.headers['x-ghareeb-test']);
   const fromAdminBrowser = Boolean(adminToken(req));
   const agentFlag = Boolean(req.headers['x-ghareeb-agent'] || req.query.agent);
@@ -1382,6 +1404,7 @@ app.post('/api/profile', async (req, res) => {
   }
   const out = saved || profile;
   if (s) s.profile = Object.assign({}, s.profile || {}, out);
+  if (s && s.device) { try { await db.bindDevice(s.device, s.id); } catch (_) {} }
   res.json({ ok: true, profile: out, persistent: Boolean(saved) });
 });
 
