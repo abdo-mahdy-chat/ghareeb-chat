@@ -6,6 +6,11 @@ const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
+
+/* حماية: أي خطأ غير متوقع في راوت مسنك مايوقعش السيرفر */
+process.on('unhandledRejection', (e) => { console.log('[unhandledRejection]', e && e.message); });
+process.on('uncaughtException', (e) => { console.log('[uncaughtException]', e && e.message); });
+
 const app = express();
 app.set('trust proxy', true);
 app.use(express.json({ limit: '10mb' }));   // الصور والرسايل الصوتية بتيجي base64 في JSON
@@ -552,7 +557,7 @@ app.post('/api/session', (req, res) => {
   }
   let s = token && tokens.has(token) ? sessions.get(tokens.get(token)) : null;
   let created = false;
-  if (!s) { s = createSession(countryFromReq(req), invite); created = true; }
+  if (!s) { s = createSession(countryFromReq(req), invite); created = true; if (invite) db.bumpInvite(String(invite).toUpperCase()).catch(() => {}); }
   s.ua = String(ua).slice(0, 200);
   s.ip = clientIp(req) || null;
   const isTest = Boolean((req.body && req.body.test) || req.query.test || req.headers['x-ghareeb-test']);
@@ -767,12 +772,21 @@ app.post('/api/communities/create', async (req, res) => {
 });
 
 /* ================= المنشورات ================= */
-const BAD_WORDS = ['كلب','حمار','غبي','تافه','حقير','قذر','شرموط','خرا','زبالة','قذر'];
+const BAD_WORDS = ['كلب','حمار','غبي','تافه','حقير','قذر','شرموط','خرا','زبالة','حقيرة','وسخ','قذرة','غبية'];
+const SPAM_PATTERNS = [/(https?:\/\/\S+){3,}/i, /(.)\1{12,}/, /(?:\+?\d[\d\s-]{8,}){2,}/];
 
+/* فلتر محتوى: كلمات + تكرار حروف + سبام روابط/أرقام + حروف كابيتال زايدة */
 function moderate(text) {
-  const t = String(text || '').toLowerCase();
-  const hit = BAD_WORDS.find(w => t.includes(w));
-  return hit || null;
+  const raw = String(text || '');
+  const t = raw.toLowerCase();
+  const reasons = [];
+  const word = BAD_WORDS.find(w => t.includes(w));
+  if (word) reasons.push('word:' + word);
+  if (SPAM_PATTERNS.some(re => re.test(raw))) reasons.push('spam');
+  const letters = raw.replace(/[^A-Za-z]/g, '');
+  if (letters.length > 12 && letters.replace(/[^A-Z]/g, '').length / letters.length > 0.8) reasons.push('caps');
+  if (raw.length > 0 && raw.replace(/\s/g, '').length / raw.length > 0.9 && raw.length > 200) reasons.push('wall');
+  return reasons.length ? reasons.join(',') : null;
 }
 
 app.get('/api/posts', async (req, res) => {
@@ -937,6 +951,53 @@ app.post('/api/admin/event-create', requireAdmin, async (req, res) => {
   if (title.length < 3) return res.status(400).json({ ok: false, error: 'bad_title' });
   const row = await db.createEvent(title, (req.body && req.body.body) || '', null, (req.body && req.body.startsAt) || null, 'admin');
   res.json({ ok: Boolean(row), event: row });
+});
+
+/* ================= مركز المساعدة ================= */
+app.get('/api/help/tickets', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  res.json({ ok: true, tickets: (await db.listTickets(sid)) || [] });
+});
+
+app.post('/api/help/tickets', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const subject = String((req.body && req.body.subject) || '').trim().slice(0, 200);
+  const body = String((req.body && req.body.body) || '').trim().slice(0, 2000);
+  if (subject.length < 3 || body.length < 5) return res.status(400).json({ ok: false, error: 'bad_ticket' });
+  const row = await db.createTicket(sid, subject, body);
+  res.json({ ok: Boolean(row), ticket: row });
+});
+
+app.get('/api/admin/tickets', requireAdmin, async (req, res) => {
+  res.json({ ok: true, tickets: (await db.allTickets()) || [] });
+});
+
+/* ================= الدعوات ================= */
+app.get('/api/invites/me', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const s = sessions.get(sid);
+  const code = (s && s.inviteCode) || String(sid).slice(0, 6).toUpperCase();
+  const info = await db.ensureInvite(sid, code);
+  res.json({ ok: true, code: info.code, uses: info.uses, link: '/?invite=' + info.code });
+});
+
+/* ================= غلاف المجتمع ================= */
+app.post('/api/communities/:id/cover', async (req, res) => {
+  const sid = sidFromToken(req);
+  if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
+  const id = String(req.params.id || '');
+  const info = (await db.communityInfo(id)) || memRooms.get(id) || null;
+  if (!info) return res.status(404).json({ ok: false, error: 'not_found' });
+  if (info.owner !== sid) return res.status(403).json({ ok: false, error: 'forbidden' });
+  const cover = String((req.body && req.body.cover) || '').slice(0, 64);
+  if (!cover) return res.status(400).json({ ok: false, error: 'bad_cover' });
+  let done = await db.setCommunityCover(id, sid, cover);
+  const local = memRooms.get(id);
+  if (local) { local.cover = cover; done = true; }
+  res.json({ ok: Boolean(done) });
 });
 
 /* ================= البحث ================= */

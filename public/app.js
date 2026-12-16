@@ -1748,7 +1748,14 @@ function navGo(key) {
       show('search');
       setTimeout(() => $('#searchInput') && $('#searchInput').focus(), 120);
       break;
-    case 'help': location.href = '/how'; return;
+    case 'help':
+      show('help');
+      loadTickets();
+      break;
+    case 'invites':
+      show('invites');
+      loadInvites();
+      break;
     case 'privacy': location.href = '/privacy'; return;
     case 'settings': $('#btnProfile') && $('#btnProfile').click(); break;
     case 'logout':
@@ -2153,8 +2160,10 @@ function commCardEl(c) {
       <div class="cm-actions">
         <button class="btn primary small" data-act="join"></button>
         <button class="btn ghost small" data-act="open">دخول</button>
+        <button class="btn ghost small" data-act="cover" style="display:none">غلاف</button>
       </div>
     </div>`;
+  if (c.cover) el.querySelector('.cm-cover').style.backgroundImage = 'url(/media/' + c.cover + ')', el.querySelector('.cm-cover').style.backgroundSize = 'cover';
   el.querySelector('.cm-ico').textContent = c.icon || '💬';
   el.querySelector('.cm-lock').textContent = c.privacy === 'approval' ? '🔒 بموافقة' : '🌐 مفتوح';
   el.querySelector('.nm').textContent = c.name;
@@ -2174,6 +2183,19 @@ function commCardEl(c) {
     }
   };
   el.querySelector('[data-act="open"]').onclick = () => openCommunity(c.id, c.name);
+  const coverBtn = el.querySelector('[data-act="cover"]');
+  if (c.owner && mySid && c.owner === mySid) {
+    coverBtn.style.display = 'inline-flex';
+    coverBtn.onclick = async () => {
+      const id = await pickAndUploadImage();
+      if (!id) return;
+      const r = await fetch('/api/communities/' + encodeURIComponent(c.id) + '/cover', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, cover: id })
+      });
+      const d = await r.json().catch(() => null);
+      if (d && d.ok) { toast('الغلاف اتغير'); loadCommunitiesPage(); } else toast('مش قادر أغيّر الغلاف');
+    };
+  }
   return el;
 }
 
@@ -2200,4 +2222,57 @@ document.querySelectorAll('#commFilters .chip').forEach(ch => {
 $('#commCreateBtn') && ($('#commCreateBtn').onclick = () => {
   if (typeof navGo === 'function') navGo('home');
   setTimeout(() => { const b = $('#btnNewRoom'); if (b) b.click(); }, 200);
+});
+
+
+/* ================= المساعدة ================= */
+async function loadTickets() {
+  const box = $('#ticketList');
+  if (!box) return;
+  const r = await fetch('/api/help/tickets?token=' + encodeURIComponent(token));
+  const d = await r.json().catch(() => null);
+  const list = (d && d.tickets) || [];
+  box.innerHTML = '';
+  if (!list.length) { box.innerHTML = '<p class="tiny">مفيش تذاكر لسه.</p>'; return; }
+  list.forEach(t => {
+    const el = document.createElement('div');
+    el.className = 'ticket-item';
+    el.innerHTML = '<b></b><span class="ticket-state"></span><div class="tb" style="color:var(--dim);margin-top:4px"></div>';
+    el.querySelector('b').textContent = t.subject;
+    el.querySelector('.ticket-state').textContent = t.status === 'open' ? 'مفتوحة' : 'مقفولة';
+    el.querySelector('.tb').textContent = t.body;
+    box.appendChild(el);
+  });
+}
+$('#ticketSend') && ($('#ticketSend').onclick = async () => {
+  const subject = ($('#ticketSubject').value || '').trim();
+  const body = ($('#ticketBody').value || '').trim();
+  if (subject.length < 3 || body.length < 5) { toast('اكتب الموضوع والتفاصيل'); return; }
+  const r = await fetch('/api/help/tickets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, subject, body }) });
+  const d = await r.json().catch(() => null);
+  if (d && d.ok) { $('#ticketSubject').value = ''; $('#ticketBody').value = ''; toast('وصلت تذكرتك'); loadTickets(); }
+  else toast('مش قادر أبعت التذكرة');
+});
+
+/* ================= الدعوات ================= */
+async function loadInvites() {
+  const codeEl = $('#inviteCode'), metaEl = $('#inviteMeta');
+  if (!codeEl) return;
+  const r = await fetch('/api/invites/me?token=' + encodeURIComponent(token));
+  const d = await r.json().catch(() => null);
+  if (!d || !d.ok) { codeEl.textContent = '—'; return; }
+  codeEl.textContent = d.code;
+  const link = location.origin + d.link;
+  metaEl.textContent = 'اتستخدمت ' + (d.uses || 0) + ' مرة';
+  window.__inviteLink = link;
+}
+$('#inviteCopy') && ($('#inviteCopy').onclick = async () => {
+  const link = window.__inviteLink || '';
+  try { await navigator.clipboard.writeText(link); toast('اتنسخ اللينك'); }
+  catch (_) { toast(link); }
+});
+$('#inviteShare') && ($('#inviteShare').onclick = async () => {
+  const link = window.__inviteLink || '';
+  if (navigator.share) { try { await navigator.share({ title: 'غريب', url: link }); } catch (_) {} }
+  else { try { await navigator.clipboard.writeText(link); toast('اتنسخ اللينك'); } catch (_) { toast(link); } }
 });

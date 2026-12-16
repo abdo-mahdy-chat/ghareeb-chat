@@ -53,6 +53,7 @@
       <button class="nav-item" data-nav="help"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 3.6 2.4c-.7.3-1.1 1-1.1 1.8"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg><span>المساعدة</span></button>
       <hr>
       <button class="nav-item" data-nav="settings"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/></svg><span>الإعدادات</span></button>
+      <button class="nav-item" data-nav="invites"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v18"/><path d="M5 8h14"/><path d="M7 8l-3 6a3 3 0 0 0 6 0z"/><path d="M17 8l3 6a3 3 0 0 1-6 0z"/></svg><span>الدعوات</span></button>
       <button class="nav-item" data-nav="privacy"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/></svg><span>الخصوصية</span></button>
       <button class="nav-item" data-nav="logout"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h9"/></svg><span>خروج</span></button>
       </div>
@@ -305,6 +306,43 @@
           <button class="chip" data-f="general">عام</button>
         </div>
         <div class="comm-grid" id="commGrid"></div>
+      </div>
+    </section>
+
+    <!-- ============ المساعدة ============ -->
+    <section id="screen-help" class="screen">
+      <div class="chatbar"><div class="who"><span>مركز المساعدة</span></div></div>
+      <div class="help-wrap">
+        <div class="faq-card">
+          <h4>أسئلة شائعة</h4>
+          <details><summary>إزاي أبدأ دردشة؟</summary><p>من الرئيسية دوس «ابدأ الآن» وهنجهزلك شخص للدردشة فورًا.</p></details>
+          <details><summary>إزاي أعمل مجتمع أو غرفة؟</summary><p>من شاشة المجتمعات دوس «إنشاء مجتمع جديد».</p></details>
+          <details><summary>إزاي أبلّغ عن إساءة؟</summary><p>من داخل الشات أو الغرفة فيه زرار بلاغ، أو ابعت تذكرة هنا.</p></details>
+        </div>
+        <div class="compose-card">
+          <h4 style="margin:0 0 8px">ابعت تذكرة للمساعدة</h4>
+          <input id="ticketSubject" class="search-input" placeholder="الموضوع" maxlength="200">
+          <textarea id="ticketBody" placeholder="اشرح المشكلة…" maxlength="2000" rows="4" style="margin-top:8px"></textarea>
+          <div class="compose-actions"><button class="btn primary" id="ticketSend">إرسال التذكرة</button></div>
+        </div>
+        <h4 style="margin:14px 0 8px">تذاكري</h4>
+        <div id="ticketList"></div>
+      </div>
+    </section>
+
+    <!-- ============ الدعوات ============ -->
+    <section id="screen-invites" class="screen">
+      <div class="chatbar"><div class="who"><span>الدعوات</span></div></div>
+      <div class="help-wrap">
+        <div class="invite-card">
+          <p class="tiny" style="margin:0 0 6px">كود الدعوة بتاعك</p>
+          <div class="invite-code" id="inviteCode">—</div>
+          <div class="invite-meta" id="inviteMeta"></div>
+          <div class="cm-actions" style="margin-top:10px">
+            <button class="btn primary small" id="inviteCopy">نسخ اللينك</button>
+            <button class="btn ghost small" id="inviteShare">مشاركة</button>
+          </div>
+        </div>
       </div>
     </section>
     <!-- ============ thread (محادثة محفوظة) ============ -->

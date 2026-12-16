@@ -746,6 +746,44 @@ async function logModeration(sid, kind, body, matched) {
     [sid, kind, String(body || '').slice(0, 500), matched || null]);
 }
 
+async function listTickets(sid) {
+  if (!ok) return mem.tickets.filter(t => t.sid === sid);
+  const r = await q('select id, subject, body, status, created_at from help_tickets where sid = $1 order by created_at desc limit 30', [sid]);
+  return r ? r.rows : null;
+}
+
+async function allTickets() {
+  if (!ok) return mem.tickets;
+  const r = await q('select id, sid, subject, body, status, created_at from help_tickets order by created_at desc limit 100');
+  return r ? r.rows : null;
+}
+
+async function inviteStats(sid) {
+  if (!ok) return { code: null, uses: 0, invited: 0 };
+  const r = await q('select code, uses from invites where sid = $1', [sid]);
+  const row = r && r.rows[0];
+  return { code: row ? row.code : null, uses: row ? Number(row.uses) : 0 };
+}
+
+async function ensureInvite(sid, code) {
+  if (!ok) return { code, uses: 0 };
+  await q('insert into invites(code, sid) values ($1,$2) on conflict (code) do nothing', [code, sid]);
+  const r = await q('select code, uses from invites where code = $1', [code]);
+  return r && r.rows[0] ? { code: r.rows[0].code, uses: Number(r.rows[0].uses) } : { code, uses: 0 };
+}
+
+async function bumpInvite(code) {
+  if (!ok) return null;
+  const r = await q('update invites set uses = uses + 1 where code = $1 returning uses', [code]);
+  return r && r.rows[0] ? Number(r.rows[0].uses) : null;
+}
+
+async function setCommunityCover(id, sid, cover) {
+  if (!ok) { const c = memRoomsLocal.get(id); if (c) c.cover = cover; return Boolean(c); }
+  const r = await q('update communities set cover = $3 where id = $1 and owner = $2', [id, sid, cover]);
+  return Boolean(r && r.rowCount);
+}
+
 async function createTicket(sid, subject, body) {
   if (!ok) { const row = { id: mem.tickets.length + 1, sid, subject, body }; mem.tickets.push(row); return row; }
   const r = await q('insert into help_tickets(sid, subject, body) values ($1,$2,$3) returning id',
@@ -753,6 +791,6 @@ async function createTicket(sid, subject, body) {
   return r ? r.rows[0] : null;
 }
 
-module.exports = { createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+module.exports = { listTickets, allTickets, inviteStats, ensureInvite, bumpInvite, setCommunityCover, createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, createCommunity, communityExists, requestJoin, listRequests, approveRequest, communityInfo, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, hideCommunityMessage, deleteCommunityMessageForAll, isReady: () => ok };

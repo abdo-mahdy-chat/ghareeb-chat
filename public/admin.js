@@ -232,6 +232,7 @@ async function login(password) {
   if (!audioCtx) beep();   // فتح الصوت بعد أول ضغطة من المستخدم
   const { ok, data, status } = await api('/api/admin/login', { password });
   if (ok) {
+    try { localStorage.setItem('gh_admin_pw', password); } catch (_) {}
     $('#loginErr').textContent = '';
     showDash(true);
     refresh();
@@ -385,3 +386,77 @@ initPush();
 initInstall();
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); }
 initPush();
+
+
+/* ================= إدارة المنشورات والفعاليات والتذاكر ================= */
+async function adminSocial() {
+  try {
+    const r = await fetch('/api/admin/social?password=' + encodeURIComponent(localStorage.getItem('gh_admin_pw') || ''));
+    const d = await r.json().catch(() => null);
+    if (!d || !d.ok) return;
+    const posts = document.getElementById('adminPosts');
+    if (posts) {
+      posts.innerHTML = '';
+      (d.posts || []).forEach(p => {
+        const row = document.createElement('div');
+        row.className = 'post-row';
+        row.innerHTML = '<div class="txt"></div><div class="meta"></div><button class="btn ghost small">حذف</button>';
+        row.querySelector('.txt').textContent = p.body || '(صورة)';
+        row.querySelector('.meta').textContent = '#' + p.id + ' · ' + (p.likes || 0) + ' إعجاب · ' + (p.comments || 0) + ' تعليق';
+        row.querySelector('button').onclick = async () => {
+          await fetch('/api/admin/post-delete?password=' + encodeURIComponent(localStorage.getItem('gh_admin_pw') || ''), {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: p.id })
+          });
+          row.remove();
+        };
+        posts.appendChild(row);
+      });
+    }
+    const evs = document.getElementById('adminEvents');
+    if (evs) {
+      evs.innerHTML = '';
+      (d.events || []).forEach(e => {
+        const row = document.createElement('div');
+        row.className = 'ev-row';
+        row.innerHTML = '<div class="txt"></div><div class="meta"></div>';
+        row.querySelector('.txt').textContent = e.title;
+        row.querySelector('.meta').textContent = (e.starts_at ? new Date(e.starts_at).toLocaleString('ar-EG') : '—') + ' · ' + (e.members || 0) + ' مشارك';
+        evs.appendChild(row);
+      });
+    }
+  } catch (_) {}
+}
+
+async function adminTickets() {
+  try {
+    const r = await fetch('/api/admin/tickets?password=' + encodeURIComponent(localStorage.getItem('gh_admin_pw') || ''));
+    const d = await r.json().catch(() => null);
+    const box = document.getElementById('adminTickets');
+    if (!box || !d || !d.ok) return;
+    box.innerHTML = '';
+    (d.tickets || []).forEach(t => {
+      const row = document.createElement('div');
+      row.className = 'tk-row';
+      row.innerHTML = '<div class="txt"></div><div class="meta"></div>';
+      row.querySelector('.txt').textContent = t.subject + ' — ' + t.body;
+      row.querySelector('.meta').textContent = (t.status || 'open') + ' · ' + new Date(t.created_at).toLocaleString('ar-EG');
+      box.appendChild(row);
+    });
+    if (!(d.tickets || []).length) box.innerHTML = '<p class="muted">مفيش تذاكر.</p>';
+  } catch (_) {}
+}
+
+document.getElementById('evCreate') && document.getElementById('evCreate').addEventListener('click', async () => {
+  const title = (document.getElementById('evTitle').value || '').trim();
+  const when = document.getElementById('evWhen').value || null;
+  if (title.length < 3) return;
+  await fetch('/api/admin/event-create?password=' + encodeURIComponent(localStorage.getItem('gh_admin_pw') || ''), {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title, startsAt: when })
+  });
+  document.getElementById('evTitle').value = '';
+  adminSocial();
+});
+
+setTimeout(() => { adminSocial(); adminTickets(); }, 1500);
+setInterval(() => { adminSocial(); adminTickets(); }, 60000);

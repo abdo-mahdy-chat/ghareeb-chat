@@ -44,3 +44,8 @@ tr:last-child td{border-bottom:none}
 .btn.tiny{padding:4px 10px;font-size:13px;border-radius:8px}
 .empty{color:var(--dim);font-size:15px;padding:6px 2px}
 .note{color:#6b7d92;font-size:13px;margin-top:24px;text-align:center}
+
+/* إضافات لوحة الإدارة */
+#adminPosts .post-row,#adminEvents .ev-row,#adminTickets .tk-row{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#141a17;border:1px solid #24322b;border-radius:12px;padding:10px;margin-bottom:8px;font-size:14px}
+#adminPosts .post-row .txt,#adminEvents .ev-row .txt,#adminTickets .tk-row .txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#adminPosts .meta,#adminEvents .meta,#adminTickets .meta{font-size:11px;color:#8fa79a}

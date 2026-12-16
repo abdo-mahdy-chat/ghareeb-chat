@@ -1,7 +1,7 @@
 const puppeteer=require('puppeteer-core');
 const WebSocket=require('ws');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const B='http://127.0.0.1:4082';
+const B='http://127.0.0.1:4085';
 const UA={'user-agent':'Mozilla/5.0 (Linux; Android 13) Chrome/120 Mobile Safari/537.36','content-type':'application/json','x-ghareeb-page':'1','x-ghareeb-test':'1','sec-fetch-mode':'cors','sec-ch-ua':'"Chromium";v="120"'};
 const R=[];
 function rec(name, ok, note){ R.push({name, ok, note: note||''}); console.log((ok?'PASS':'FAIL'), name, note||''); }
@@ -41,12 +41,30 @@ async function api(path, body, method){
   const up=await api('/api/upload',{token:t,dataUrl:'data:image/jpeg;base64,'+Buffer.alloc(120*1024,7).toString('base64')});
   rec('media upload', up.status===200 && up.json.ok);
   if(up.json&&up.json.id){ const m=await fetch(B+'/media/'+up.json.id,{headers:UA}); rec('media fetch', m.status===200); }
+
+  // مركز المساعدة
+  const tk=await api('/api/help/tickets',{token:t,subject:'مشكلة تجربة',body:'تفاصيل المشكلة'});
+  rec('help ticket create', tk.status===200 && tk.json.ok);
+  const tkl=await api('/api/help/tickets?token='+t); rec('help tickets list', tkl.status===200 && tkl.json.tickets.length>=1);
+  // الدعوات
+  const inv=await api('/api/invites/me?token='+t); rec('invites me', inv.status===200 && Boolean(inv.json.code));
+  // تذاكر الإدارة
+  const atk=await api('/api/admin/tickets?password=t'); rec('admin tickets', atk.status===200 && Array.isArray(atk.json.tickets));
+  // غلاف مجتمع
+  const up2=await api('/api/upload',{token:t,dataUrl:'data:image/jpeg;base64,'+Buffer.alloc(60*1024,9).toString('base64')});
+  if(cid && up2.json && up2.json.id){
+    const cv=await api('/api/communities/'+cid+'/cover',{token:t,cover:up2.json.id});
+    rec('community cover upload', cv.status===200 && cv.json.ok);
+  }
+  // فلتر السبام
+  const spam=await api('/api/posts',{token:t,body:'AAAAAAAAAAAAAAAAAAAAAAAA'});
+  rec('moderation spam/caps', spam.status===400 && spam.json.error==='moderated');
   const how=await fetch(B+'/how',{headers:UA}); rec('page /how', how.status===200);
   const pv=await fetch(B+'/privacy',{headers:UA}); rec('page /privacy', pv.status===200);
   const al=await api('/api/admin/login',{password:'t'}); rec('admin login', al.status===200 && al.json.ok);
   const as=await api('/api/admin/social?password=t'); rec('admin social feed', as.status===200 && Array.isArray(as.json.posts));
   // WebSocket
-  const ws=new WebSocket('ws://127.0.0.1:4082/ws?token='+t,{headers:{'user-agent':UA['user-agent'],'x-ghareeb-test':'1'}});
+  const ws=new WebSocket('ws://127.0.0.1:4085/ws?token='+t,{headers:{'user-agent':UA['user-agent'],'x-ghareeb-test':'1'}});
   const got=await new Promise(res=>{
     const out=[]; const timer=setTimeout(()=>res(out),4000);
     ws.on('open',()=>{ ws.send(JSON.stringify({type:'joinCommunity',id:'general'})); setTimeout(()=>ws.send(JSON.stringify({type:'communityMsg',id:'general',text:'رسالة ويب سوكيت'})),500); });
@@ -62,7 +80,7 @@ async function api(path, body, method){
     await p.setUserAgent(UA['user-agent']);
     const errs=[]; p.on('pageerror',e=>errs.push(e.message));
     await p.goto(B+'/',{waitUntil:'domcontentloaded'}); await sleep(1800);
-    for (const nav of ['home','posts','communities','profile','notifications','leaders','events','search']) {
+    for (const nav of ['home','posts','communities','profile','notifications','leaders','events','search','help','invites']) {
       await p.evaluate(n=>navGo(n),nav); await sleep(700);
       const info=await p.evaluate(()=>({screen:document.querySelector('.screen.active').id, overflow:document.body.scrollWidth-innerWidth}));
       rec('ui '+nav+' @'+tag, info.screen.length>6 && info.overflow<=0, info.screen+' ovf='+info.overflow);
