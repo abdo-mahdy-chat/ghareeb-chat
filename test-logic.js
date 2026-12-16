@@ -7,10 +7,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const out = [];
 const check = (name, ok, extra) => out.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ' — ' + extra : ''}`);
 
+const BROWSER_HEADERS = {
+  'content-type': 'application/json',
+  'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+  'sec-fetch-mode': 'cors',
+  'x-ghareeb-page': '1'
+};
 async function session(invite) {
   const r = await fetch(BASE + '/api/session', {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ invite: invite || null })
+    method: 'POST', headers: BROWSER_HEADERS,
+    body: JSON.stringify({ invite: invite || null, page: true })
   });
   return r.json();
 }

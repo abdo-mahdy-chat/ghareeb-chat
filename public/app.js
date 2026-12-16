@@ -98,7 +98,11 @@ function applyNav(st) {
 }
 
 function show(name) {
+  if (lastScreen && lastScreen !== name) screenScroll[lastScreen] = pageScrollY();
   $$('.screen').forEach(s => s.classList.toggle('active', s.id === 'screen-' + name));
+  const restored = screenScroll[name];
+  lastScreen = name;
+  if (name !== 'home') pageScrollTo(typeof restored === 'number' ? restored : 0);
   if (name === 'home') {
     try { loadChats(); } catch (_) {}
     if (homeScroll) { const y = homeScroll; homeScroll = 0; setTimeout(() => pageScrollTo(y), 60); }
@@ -170,6 +174,13 @@ function initBackUI() {
   setHdr();
   window.addEventListener('resize', setHdr);
   window.addEventListener('orientationchange', () => setTimeout(setHdr, 300));
+  // الهيدر بيغيّر ارتفاعه (لف سطر، خطوط، شارة إشعارات) — نتابعه مش نقيسه مرة واحدة
+  if (window.ResizeObserver && hdr) {
+    try { new ResizeObserver(setHdr).observe(hdr); } catch (_) {}
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(setHdr).catch(() => {});
+  setTimeout(setHdr, 600);
+  setTimeout(setHdr, 1800);
   history.replaceState(history.state || { v: 'home', m: null }, '');
   window.addEventListener('popstate', (e) => applyNav(e.state));
   $$('.screen').forEach(sec => {
@@ -1481,7 +1492,7 @@ $('#btnProfile').onclick = async () => {
     const d = await r.json();
     const p = d.profile || {};
     $('#pfUsername').value = p.username || '';
-    $('#pfAvatar').value = p.avatar || '';
+    $('#pfAvatar').value = (p.avatar && !String(p.avatar).startsWith('img:')) ? p.avatar : '';
     $('#pfBio').value = p.bio || '';
     $('#pfInterests').value = p.interests || '';
     $('#pfPrivacy').value = p.privacy || 'public';
@@ -1839,6 +1850,35 @@ function timeAgo(iso) {
   return 'منذ ' + Math.round(d / 86400) + ' يوم';
 }
 
+function openLightbox(src) {
+  let ov = document.getElementById('lightbox');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'lightbox';
+    ov.className = 'lightbox';
+    ov.innerHTML = '<img alt="">';
+    ov.onclick = () => ov.classList.remove('on');
+    document.body.appendChild(ov);
+  }
+  ov.querySelector('img').src = src;
+  ov.classList.add('on');
+}
+
+function feedSkeleton(n) {
+  const box = $('#feedList');
+  if (!box) return;
+  box.innerHTML = '';
+  for (let i = 0; i < (n || 3); i++) {
+    const d = document.createElement('div');
+    d.className = 'post-card skel-card';
+    d.innerHTML = '<div class="skel-row"><span class="skel skel-av"></span><span class="skel skel-l1"></span></div><div class="skel skel-l2"></div><div class="skel skel-l3"></div>';
+    box.appendChild(d);
+  }
+}
+
+const screenScroll = {};
+let lastScreen = null;
+
 function postEl(p, mySid) {
   const el = document.createElement('article');
   el.className = 'post-card';
@@ -1853,18 +1893,36 @@ function postEl(p, mySid) {
       </div>
     </div>
     <div class="post-body"></div>
-    <div class="post-stats"><span class="st-like"></span><span class="st-com"></span></div>
+    <div class="post-stats">
+      <span class="st-like"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 4.6-7 9-7 9z"/></svg><b>0</b></span>
+      <span class="st-com"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/></svg><b>0</b></span>
+    </div>
     <div class="post-actions">
-      <button type="button" data-act="like">👍 أعجبني</button>
-      <button type="button" data-act="comment">💬 تعليق</button>
-      <button type="button" data-act="save">🔖 حفظ</button>
+      <button type="button" data-act="like"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 4.6-7 9-7 9z"/></svg><span>أعجبني</span></button>
+      <button type="button" data-act="comment"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/></svg><span>تعليق</span></button>
+      <button type="button" data-act="save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16l-5-3.5L7 20z"/></svg><span>حفظ</span></button>
     </div>
     <div class="comment-box">
       <div class="comment-list"></div>
       <div class="crow"><input type="text" placeholder="اكتب تعليق…" maxlength="600"><button type="button" class="btn primary small" data-act="send">إرسال</button></div>
     </div>`;
-  el.querySelector('.post-av').textContent = (name || 'غ').slice(0, 1);
+  const avEl = el.querySelector('.post-av');
+  const pav = p.avatar ? String(p.avatar) : '';
+  if (pav.startsWith('img:')) {
+    avEl.textContent = '';
+    avEl.style.backgroundImage = 'url(/media/' + pav.slice(4) + ')';
+    avEl.style.backgroundSize = 'cover';
+    avEl.style.backgroundPosition = 'center';
+  } else {
+    avEl.style.backgroundImage = '';
+    avEl.textContent = (name || 'غ').slice(0, 1);
+  }
   el.querySelector('.nm').textContent = name;
+  const head = el.querySelector('.post-head');
+  if (p.sid) {
+    head.classList.add('is-link');
+    head.onclick = () => openUserProfile(p.sid);
+  }
   el.querySelector('.post-time').textContent = timeAgo(p.created_at);
   el.querySelector('.post-body').textContent = p.body || '';
   if (p.image) {
@@ -1872,10 +1930,11 @@ function postEl(p, mySid) {
     im.className = 'post-img';
     im.src = '/media/' + p.image;
     im.loading = 'lazy';
+    im.onclick = () => openLightbox(im.src);
     el.querySelector('.post-body').appendChild(im);
   }
-  el.querySelector('.st-like').textContent = '👍 ' + (p.likes || 0);
-  el.querySelector('.st-com').textContent = '💬 ' + (p.comments || 0);
+  el.querySelector('.st-like b').textContent = p.likes || 0;
+  el.querySelector('.st-com b').textContent = p.comments || 0;
   const likeBtn = el.querySelector('[data-act="like"]');
   if (p.liked) likeBtn.classList.add('on');
   const saveBtn = el.querySelector('[data-act="save"]');
@@ -1886,7 +1945,7 @@ function postEl(p, mySid) {
     if (d && d.ok) {
       p.liked = d.liked; p.likes = Math.max(0, (p.likes || 0) + (d.liked ? 1 : -1));
       likeBtn.classList.toggle('on', d.liked);
-      el.querySelector('.st-like').textContent = '👍 ' + p.likes;
+      el.querySelector('.st-like b').textContent = p.likes;
     }
   };
   saveBtn.onclick = async () => {
@@ -1906,7 +1965,7 @@ function postEl(p, mySid) {
     if (!body) return;
     const r = await fetch('/api/posts/' + p.id + '/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, body }) });
     const d = await r.json().catch(() => null);
-    if (d && d.ok) { inp.value = ''; await loadComments(p.id, box.querySelector('.comment-list')); p.comments = (p.comments || 0) + 1; el.querySelector('.st-com').textContent = '💬 ' + p.comments; }
+    if (d && d.ok) { inp.value = ''; await loadComments(p.id, box.querySelector('.comment-list')); p.comments = (p.comments || 0) + 1; el.querySelector('.st-com b').textContent = p.comments; }
     else if (d && d.error === 'moderated') toast('التعليق فيه كلام غير مناسب');
   };
   box.querySelector('[data-act="send"]').onclick = sendC;
@@ -1932,6 +1991,7 @@ async function loadComments(pid, box) {
 async function loadFeed() {
   const box = $('#feedList');
   if (!box || !token) return;
+  if (!box.children.length) feedSkeleton(3);
   const r = await fetch('/api/posts?token=' + encodeURIComponent(token) + '&limit=30');
   const d = await r.json().catch(() => null);
   const posts = (d && d.posts) || [];
@@ -1942,6 +2002,11 @@ async function loadFeed() {
 }
 
 let postImage = null;
+$('#postBody') && ($('#postBody').oninput = () => {
+  const t = $('#postBody');
+  t.style.height = 'auto';
+  t.style.height = Math.min(180, t.scrollHeight) + 'px';
+});
 $('#postImageBtn') && ($('#postImageBtn').onclick = async () => {
   const id = await pickAndUploadImage();
   if (id) { postImage = id; toast('الصورة اتحملت — دوس نشر'); }
@@ -1963,22 +2028,51 @@ $('#postSend') && ($('#postSend').onclick = async () => {
 
 
 /* ================= البروفايل الكامل ================= */
-async function loadProfilePage() {
+let viewSid = null;      // null = بروفايلي، غير كده = بروفايل حد تاني
+
+function openUserProfile(sid) {
+  if (!sid) return;
+  if (!mySid || sid === mySid) return navGo('profile');
+  show('profile-page');
+  setNavActive('profile');
+  loadProfilePage(sid);
+}
+
+async function loadProfilePage(sid) {
+  const other = Boolean(sid && mySid && sid !== mySid);
+  viewSid = other ? sid : null;
   try {
-    const [pRes, ptsRes, postsRes] = await Promise.all([
-      fetch('/api/profile?token=' + encodeURIComponent(token)),
-      fetch('/api/me/points?token=' + encodeURIComponent(token)),
-      fetch('/api/posts?token=' + encodeURIComponent(token) + '&limit=50&mine=1')
-    ]);
-    const p = (await pRes.json().catch(() => ({}))).profile || {};
-    const pts = await ptsRes.json().catch(() => ({}));
-    const mine = (await postsRes.json().catch(() => ({}))).posts || [];
+    let p = {}, pts = {}, mine = [];
+    if (other) {
+      const r = await fetch('/api/users/' + encodeURIComponent(sid));
+      const d = await r.json().catch(() => ({}));
+      p = d.profile || {};
+      pts = { points: d.points || 0, level: d.level || 'مبتدئ', badges: d.badges || [] };
+      mine = d.posts || [];
+    } else {
+      const [pRes, ptsRes, postsRes] = await Promise.all([
+        fetch('/api/profile?token=' + encodeURIComponent(token)),
+        fetch('/api/me/points?token=' + encodeURIComponent(token)),
+        fetch('/api/posts?token=' + encodeURIComponent(token) + '&limit=50&mine=1')
+      ]);
+      p = (await pRes.json().catch(() => ({}))).profile || {};
+      pts = await ptsRes.json().catch(() => ({}));
+      mine = (await postsRes.json().catch(() => ({}))).posts || [];
+    }
     const uname = (p.username || '').trim();
-    const name = uname || (window.__displayName || 'حسابي');
+    const name = uname || (other ? 'مستخدم من غريب' : (window.__displayName || 'حسابي'));
     $('#profName').textContent = name;
-    $('#profUser').textContent = uname ? '@' + uname.replace(/\s+/g, '') : 'لسه مفيش يوزر — ضيفه من «تعديل»';
-    $('#profBio').textContent = p.bio || 'مفيش نبذة لسه — ضيفها من «تعديل».';
-    paintMeAvatar(p);
+    $('#profUser').textContent = uname
+      ? '@' + uname.replace(/\s+/g, '')
+      : (other ? 'من غير يوزر' : 'لسه مفيش يوزر — ضيفه من «تعديل»');
+    $('#profBio').textContent = p.bio || (other ? 'مفيش نبذة.' : 'مفيش نبذة لسه — ضيفها من «تعديل».');
+    const editBtn = $('#profEdit');
+    if (editBtn) editBtn.style.display = other ? 'none' : '';
+    const titleEl = document.querySelector('#screen-profile-page .chatbar .who span');
+    if (titleEl) titleEl.textContent = other ? 'ملف ' + name : 'ملفي الشخصي';
+    const postsTab = document.querySelector('#profTabs .tab[data-tab="posts"]');
+    if (postsTab) postsTab.textContent = other ? 'المنشورات' : 'منشوراتي';
+    if (!other) paintMeAvatar(p);
     const av = p.avatar || '';
     if (String(av).startsWith('img:')) {
       $('#profAv').textContent = '';
@@ -2007,7 +2101,8 @@ async function loadProfilePage() {
       el.textContent = (b.icon || '🏅') + ' ' + b.name;
       badges.appendChild(el);
     });
-    window.__profData = { mine, badges: pts.badges || [] };
+    window.__profData = { mine, badges: pts.badges || [], other };
+    document.querySelectorAll('#profTabs .tab').forEach(t => t.classList.toggle('on', t.dataset.tab === 'posts'));
     renderProfTab('posts');
   } catch (_) {}
 }
@@ -2018,7 +2113,7 @@ function renderProfTab(tab) {
   const d = window.__profData || { mine: [], badges: [] };
   box.innerHTML = '';
   if (tab === 'posts') {
-    if (!d.mine.length) { box.innerHTML = '<p class="tiny">مفيش منشورات لسه — انشر أول واحد من صفحة المنشورات.</p>'; return; }
+    if (!d.mine.length) { box.innerHTML = '<p class="tiny">' + (d.other ? 'مفيش منشورات.' : 'مفيش منشورات لسه — انشر أول واحد من صفحة المنشورات.') + '</p>'; return; }
     d.mine.forEach(p => box.appendChild(postEl(p, mySid)));
   } else {
     if (!d.badges.length) { box.innerHTML = '<p class="tiny">لسه مفيش شارات — اجمع نقاط بالنشر والتعليق.</p>'; return; }

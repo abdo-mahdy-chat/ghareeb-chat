@@ -314,3 +314,71 @@ h1,h2,h3{letter-spacing:0}
   .prof-id h3{font-size:18px}
   .prof-user{font-size:12.5px}
 }
+
+/* إحساس التطبيق: انتقال ناعم بين الشاشات */
+.screen.active{animation:screenIn .22s ease both}
+@keyframes screenIn{from{opacity:.35;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.screen.active{animation:none}}
+
+/* صورة صاحب المنشور + منطقة قابلة للضغط */
+.post-head{cursor:pointer}
+.post-head.is-me:active{opacity:.75}
+.post-img{cursor:zoom-in}
+
+/* عارض الصورة */
+.lightbox{position:fixed;inset:0;background:rgba(3,8,6,.94);display:none;align-items:center;justify-content:center;z-index:9999;padding:16px}
+.lightbox.on{display:flex}
+.lightbox img{max-width:100%;max-height:100%;border-radius:14px;object-fit:contain}
+
+/* هيكل تحميل */
+.skel-card{pointer-events:none}
+.skel{display:block;border-radius:10px;background:linear-gradient(90deg,#12211A,#1B3226,#12211A);background-size:200% 100%;animation:skelShine 1.2s linear infinite}
+@keyframes skelShine{from{background-position:200% 0}to{background-position:-200% 0}}
+.skel-row{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.skel-av{width:42px;height:42px;border-radius:50%;flex:0 0 42px}
+.skel-l1{height:14px;width:38%}
+.skel-l2{height:13px;width:92%;margin-bottom:8px}
+.skel-l3{height:13px;width:66%}
+
+/* صندوق الكتابة: بدون مقبض تغيير الحجم، وارتفاع بيتكبر لوحده */
+.compose-card textarea{resize:none;min-height:56px;line-height:1.7}
+
+/* السايدبار: قائمة واحدة متساوية، بدون فاصل */
+.side-nav hr{display:none}
+.side-card{padding:8px}
+.side-nav .nav-item{min-height:46px;line-height:1.2}
+.side-nav .nav-item+.nav-item{margin-top:2px}
+.side-nav .nav-ico{display:grid;place-items:center}
+.side-nav .nav-item[data-nav="logout"]{color:#C8D6CE}
+
+/* أيقونات المنشور بدل الإيموجي */
+.post-stats svg,.post-actions svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px;margin-inline-end:5px}
+.post-stats span{display:inline-flex;align-items:center;gap:2px}
+.post-actions button{display:inline-flex;align-items:center;justify-content:center;gap:2px}
+.post-actions svg{margin-inline-end:6px}
+
+/* ===== توب بار موبايل: سطر واحد مرتب ===== */
+@media (max-width:600px){
+  #app>header.topbar{
+    display:flex;flex-wrap:nowrap;align-items:center;gap:8px;
+    padding:8px 10px;min-height:0;
+  }
+  .topbar .brand{gap:6px;flex:0 0 auto;min-width:0}
+  .topbar .site-name{font-size:19px;line-height:1}
+  .topbar .credit{flex:0 0 auto;padding:3px 5px;gap:0}
+  .topbar .credit .credit-txt{display:none}
+  .topbar .credit .credit-mark{width:24px;height:24px;font-size:10px}
+  .topbar .stats{flex:0 0 auto;gap:5px;margin-inline-start:auto}
+  .topbar .stats .pill{padding:6px 7px;font-size:12px;gap:3px}
+  .topbar .stats .pill .ico{width:14px;height:14px}
+  .topbar .bell{padding:7px;min-width:34px;min-height:34px}
+  .topbar #btnTheme{font-size:0;padding:7px;min-width:34px;min-height:34px;line-height:1}
+  .topbar #btnTheme::before{content:'☀';font-size:15px}
+  .topbar .me-btn{width:34px;height:34px;font-size:12px;flex:0 0 34px}
+}
+
+/* شاشات ضيقة جدًا: كارت الحقوق موجود في الهيرو والفوتر، نشيله من التوب بار */
+@media (max-width:400px){
+  .topbar .credit{display:none}
+  .topbar .stats .pill{padding:6px 6px}
+}
