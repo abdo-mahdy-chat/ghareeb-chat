@@ -3,6 +3,17 @@
 const $ = sel => document.querySelector(sel);
 const $$ = sel => [...document.querySelectorAll(sel)];
 
+const deviceId = (function () {
+  try {
+    let d = localStorage.getItem('rc_device');
+    if (!d || !/^[a-f0-9]{16,64}$/i.test(d)) {
+      d = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(b => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('rc_device', d);
+    }
+    return d;
+  } catch (_) { return null; }
+})();
+
 let token = (function () {
   try {
     const t = localStorage.getItem('rc_token');
@@ -338,7 +349,7 @@ async function boot() {
   const res = await fetch('/api/session', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token, invite, page: true })
+    body: JSON.stringify({ token, invite, page: true, device: deviceId })
   });
   const data = await res.json().catch(() => ({}));
   if (!data || !data.token) {
@@ -1550,6 +1561,118 @@ $('#btnInvite').onclick = () => {
 };
 
 $$('[data-close]').forEach(b => b.onclick = closeModals);
+
+/* ================= الإعدادات ================= */
+function urlB64ToU8(base64) {
+  const pad = '='.repeat((4 - base64.length % 4) % 4);
+  const raw = atob((base64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+}
+
+async function pushStatus() {
+  const out = { supported: 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
+    permission: 'Notification' in window ? Notification.permission : 'unsupported',
+    serverKey: null, subscribed: false };
+  try {
+    const r = await fetch('/api/push/key');
+    const d = await r.json().catch(() => ({}));
+    out.serverKey = d.ok ? d.key : null;
+  } catch (_) {}
+  try {
+    const r = await fetch('/api/push/status?token=' + encodeURIComponent(token));
+    const d = await r.json().catch(() => ({}));
+    out.serverCount = d && d.count ? d.count : 0;
+    if (d && d.ok && d.enabled === false) out.serverKey = null;
+  } catch (_) { out.serverCount = 0; }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    out.subscribed = Boolean(sub);
+    out.endpoint = sub ? sub.endpoint : null;
+  } catch (_) {}
+  return out;
+}
+
+async function renderSettingsPush() {
+  const btn = $('#setPushToggle');
+  const state = $('#setPushState');
+  const hint = $('#setPushHint');
+  if (!btn || !state) return;
+  const st = await pushStatus();
+  btn.disabled = !st.supported || !st.serverKey;
+  const on = st.subscribed || (st.serverCount > 0);
+  btn.setAttribute('aria-checked', on ? 'true' : 'false');
+  if (!st.supported) { state.textContent = 'المتصفح ده مش بيدعم الإشعارات'; hint.textContent = ''; return; }
+  if (!st.serverKey) { state.textContent = 'الإشعارات مش مفعّلة على السيرفر'; hint.textContent = ''; return; }
+  if (on) { state.textContent = 'مفعّلة على الجهاز ده'; hint.textContent = 'هيوصلك إشعار لما حد يعمل إعجاب أو تعليق على منشورك.'; return; }
+  if (st.permission === 'denied') { state.textContent = 'المتصفح رافض الإشعارات'; hint.textContent = 'افتح إعدادات الموقع في المتصفح واسمح بالإشعارات، وبعدها فعّلها من هنا.'; return; }
+  state.textContent = 'مقفولة';
+  hint.textContent = 'لو فعّلتها، هيوصلك إشعار لما حد يعمل إعجاب أو تعليق على منشورك.';
+}
+
+async function togglePush() {
+  const btn = $('#setPushToggle');
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const st = await pushStatus();
+    if (st.subscribed || st.serverCount > 0) {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      const endpoint = sub ? sub.endpoint : st.endpoint;
+      if (sub) await sub.unsubscribe();
+      if (endpoint) {
+        await fetch('/api/push/unsubscribe', { method: 'POST', headers: { 'content-type': 'application/json', 'x-ghareeb-csrf': csrf || '' }, body: JSON.stringify({ token, endpoint }) });
+      }
+      toast('الإشعارات اتقفلت');
+    } else {
+      if (!st.serverKey) { toast('الإشعارات مش متاحة دلوقتي'); return; }
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { toast('المتصفح رفض الإشعارات'); await renderSettingsPush(); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToU8(st.serverKey) });
+      const r = await fetch('/api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json', 'x-ghareeb-csrf': csrf || '' }, body: JSON.stringify({ token, subscription: sub.toJSON() }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok === false) { toast('مش قادر أفعّل الإشعارات'); await renderSettingsPush(); return; }
+      toast('الإشعارات اتفعّلت');
+    }
+  } catch (e) {
+    toast('مش قادر أغيّر الإشعارات');
+  } finally {
+    btn.disabled = false;
+    await renderSettingsPush();
+  }
+}
+
+async function loadSettings() {
+  await renderSettingsPush();
+  try {
+    const p = await fetch('/api/profile?token=' + encodeURIComponent(token)).then(r => r.json());
+    const prof = (p && p.profile) || {};
+    const sel = $('#setPrivacy');
+    if (sel) sel.value = prof.privacy === 'anonymous' ? 'anonymous' : 'public';
+    window.__settingsProfile = prof;
+  } catch (_) {}
+}
+
+$('#setPushToggle') && ($('#setPushToggle').onclick = togglePush);
+$('#setEditProfile') && ($('#setEditProfile').onclick = () => $('#btnProfile') && $('#btnProfile').click());
+$('#setPrivacyLink') && ($('#setPrivacyLink').onclick = () => { location.href = '/privacy'; });
+$('#setPrivacy') && ($('#setPrivacy').onchange = async (e) => {
+  const privacy = e.target.value === 'anonymous' ? 'anonymous' : 'public';
+  const cur = window.__settingsProfile || {};
+  try {
+    const r = await fetch('/api/profile', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token, username: cur.username || '', bio: cur.bio || '', interests: cur.interests || '', privacy })
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.ok === false) { toast(d.text || 'مش قادر أحفظ الخصوصية'); return; }
+    window.__settingsProfile = d.profile || cur;
+    toast(privacy === 'anonymous' ? 'هتظهر مجهول' : 'اسمك هيظهر');
+  } catch (_) { toast('مش قادر أحفظ الخصوصية'); }
+});
+
 initTheme();
 initBackUI();
 
@@ -1821,7 +1944,7 @@ function navGo(key) {
       loadInvites();
       break;
     case 'privacy': location.href = '/privacy'; return;
-    case 'settings': $('#btnProfile') && $('#btnProfile').click(); break;
+    case 'settings': show('settings'); loadSettings(); break;
     case 'logout':
       try { localStorage.removeItem('rc_token'); } catch (_) {}
       location.reload();

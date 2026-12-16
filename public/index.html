@@ -261,6 +261,37 @@
       </div>
     </section>
 
+    <!-- ============ الإعدادات ============ -->
+    <section id="screen-settings" class="screen">
+      <div class="chatbar"><div class="who"><span>الإعدادات</span></div></div>
+      <div class="set-wrap">
+        <div class="set-card">
+          <h4>الإشعارات</h4>
+          <div class="set-row">
+            <div class="set-txt"><b>إشعارات المتصفح</b><span id="setPushState">بنحدد الحالة…</span></div>
+            <button type="button" class="switch" id="setPushToggle" role="switch" aria-checked="false" aria-label="إشعارات المتصفح"><span></span></button>
+          </div>
+          <p class="tiny" id="setPushHint"></p>
+        </div>
+        <div class="set-card">
+          <h4>الخصوصية</h4>
+          <div class="set-row">
+            <div class="set-txt"><b>اسمي للطرف التاني</b><span>لو اخترت مجهول هيظهر «غريب من بلدك»</span></div>
+            <select id="setPrivacy" class="set-select">
+              <option value="public">اسمي يظهر</option>
+              <option value="anonymous">مجهول</option>
+            </select>
+          </div>
+          <button type="button" class="btn ghost small" id="setPrivacyLink">اقرأ سياسة الخصوصية</button>
+        </div>
+        <div class="set-card">
+          <h4>ملفي الشخصي</h4>
+          <p class="tiny" style="margin:0 0 10px">الاسم والصورة والغلاف والنبذة كلهم من مكان واحد.</p>
+          <button type="button" class="btn primary" id="setEditProfile">تعديل الملف الشخصي</button>
+        </div>
+      </div>
+    </section>
+
     <!-- ============ الإشعارات ============ -->
     <section id="screen-notifications" class="screen">
       <div class="chatbar"><div class="who"><span>الإشعارات</span></div><button class="btn ghost small" id="notifReadAll">تحديد الكل كمقروء</button></div>
