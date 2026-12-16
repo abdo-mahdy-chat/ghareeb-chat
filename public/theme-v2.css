@@ -255,3 +255,11 @@ h1,h2,h3{letter-spacing:0}
   #screen-home{padding-bottom:96px}
   #screen-feed .feed-wrap{padding-bottom:110px}
 }
+
+/* شاشة الغرفة: تسيب مساحة للشريط السفلي على الموبايل عشان شريط الكتابة ما يتغطاش */
+@media (max-width:1023px){
+  #screen-community.active{padding-bottom:calc(58px + env(safe-area-inset-bottom));box-sizing:border-box}
+  #screen-community .live-stage{min-height:0}
+  #screen-community .composer{margin-bottom:0}
+}
+#screen-community .room-empty{display:grid;place-items:center;height:100%;color:var(--dim);font-size:15px;text-align:center;padding:20px}

@@ -516,6 +516,12 @@ function onEvent(m) {
       box.innerHTML = '';
       clearCommReply();
       (m.history || []).forEach(x => box.appendChild(commMsgEl(x, mySid && x.sid === mySid)));
+      if (!(m.history || []).length) {
+        const e = document.createElement('div');
+        e.className = 'room-empty';
+        e.textContent = 'مفيش رسايل في الغرفة لسه — اكتب أول رسالة تحت.';
+        box.appendChild(e);
+      }
       box.scrollTop = box.scrollHeight;
       break;
     }
@@ -526,6 +532,8 @@ function onEvent(m) {
 
     case 'communityMsg': {
       const box = $('#commMessages');
+      const empty = box.querySelector('.room-empty');
+      if (empty) empty.remove();
       box.appendChild(commMsgEl(m, m.mine));
       box.scrollTop = box.scrollHeight;
       if (m.mine) clearCommReply();

@@ -1,7 +1,7 @@
 const puppeteer=require('puppeteer-core');
 const WebSocket=require('ws');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const B='http://127.0.0.1:4094';
+const B='http://127.0.0.1:4096';
 const UA={'user-agent':'Mozilla/5.0 (Linux; Android 13) Chrome/120 Mobile Safari/537.36','content-type':'application/json','x-ghareeb-page':'1','x-ghareeb-test':'1','sec-fetch-mode':'cors','sec-ch-ua':'"Chromium";v="120"'};
 const R=[];
 function rec(name, ok, note){ R.push({name, ok, note: note||''}); console.log((ok?'PASS':'FAIL'), name, note||''); }
@@ -77,7 +77,7 @@ async function api(path, body, method){
   const al=await api('/api/admin/login',{password:'t'}); rec('admin login', al.status===200 && al.json.ok);
   const as=await api('/api/admin/social?password=t'); rec('admin social feed', as.status===200 && Array.isArray(as.json.posts));
   // WebSocket
-  const ws=new WebSocket('ws://127.0.0.1:4094/ws?token='+t,{headers:{'user-agent':UA['user-agent'],'x-ghareeb-test':'1'}});
+  const ws=new WebSocket('ws://127.0.0.1:4096/ws?token='+t,{headers:{'user-agent':UA['user-agent'],'x-ghareeb-test':'1'}});
   const got=await new Promise(res=>{
     const out=[]; const timer=setTimeout(()=>res(out),4000);
     ws.on('open',()=>{ ws.send(JSON.stringify({type:'joinCommunity',id:'general'})); setTimeout(()=>ws.send(JSON.stringify({type:'communityMsg',id:'general',text:'رسالة ويب سوكيت'})),500); });
