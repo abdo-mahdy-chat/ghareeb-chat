@@ -249,3 +249,9 @@ h1,h2,h3{letter-spacing:0}
 .invite-card{background:linear-gradient(160deg,rgba(46,212,122,.14),rgba(16,26,21,.95));border:1px solid var(--line);border-radius:18px;padding:18px;text-align:center}
 .invite-code{font-size:30px;font-weight:900;letter-spacing:4px;color:var(--acc);margin:6px 0}
 .invite-meta{color:var(--dim);font-size:14px}
+
+/* مسافة تحت المحتوى عشان الشريط السفلي ما يغطيش آخر العناصر */
+@media (max-width:1023px){
+  #screen-home{padding-bottom:96px}
+  #screen-feed .feed-wrap{padding-bottom:110px}
+}
