@@ -510,6 +510,7 @@ const COMMUNITY_SEED = [
 const communityState = new Map();
 
 /* الغرف اللي بيعملها المستخدمين بتتخزن في الداتابيز — بنحتفظ بالـids في الذاكرة عشان الفحص يفضل سريع */
+const STICKERS = new Set(['tamam','khalas','yasaater','maleesh','teslam','bravo','kefaya','ahla','mabrouk','roo2','shokran','ya3ni']);
 const customRoomIds = new Set();
 async function refreshCustomRooms() {
   try {
@@ -1334,7 +1335,8 @@ function handle(s, m) {
       const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
       const image = m.image ? String(m.image).slice(0, 64) : null;
       const audio = m.audio ? String(m.audio).slice(0, 64) : null;
-      if (!text && !image && !audio) return;
+      const sticker = m.sticker && STICKERS.has(String(m.sticker)) ? String(m.sticker) : null;
+      if (!text && !image && !audio && !sticker) return;
       counters.messages += 1;
       if (!s.internal) db.dmAdd(s.id, room.a === s.id ? room.b : room.a, text, room.id).catch(() => {});
       if (!s.internal && room.msgs.length === 0) {
@@ -1369,6 +1371,7 @@ function handle(s, m) {
             text: r.body,
             image: r.image || null,
             audio: r.audio || null,
+            sticker: r.sticker || null,
             ts: new Date(r.created_at).getTime(),
             deletedForAll: Boolean(r.deleted_for_all),
             ...(r.reply_name ? { replyName: r.reply_name, replyText: r.reply_text || '' } : {})
@@ -1398,7 +1401,7 @@ function handle(s, m) {
         send(s.ws, { type: 'toast', text: 'مدة المسح عند الجميع خلصت (60 دقيقة)' });
         return;
       }
-      msg.text = null; msg.image = null; msg.audio = null; msg.deletedForAll = true;
+      msg.text = null; msg.image = null; msg.audio = null; msg.sticker = null; msg.deletedForAll = true;
       delete msg.replyName; delete msg.replyText;
       db.deleteCommunityMessageForAll(msgId).catch(() => {});
       for (const o of sessions.values()) {
@@ -1417,7 +1420,8 @@ function handle(s, m) {
       const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
       const image = m.image ? String(m.image).slice(0, 64) : null;
       const audio = m.audio ? String(m.audio).slice(0, 64) : null;
-      if (!text && !image && !audio) return;
+      const sticker = m.sticker && STICKERS.has(String(m.sticker)) ? String(m.sticker) : null;
+      if (!text && !image && !audio && !sticker) return;
       const now = Date.now();
       if (now - (s.lastCommunityMsgAt || 0) < 400) return;
       s.lastCommunityMsgAt = now;
@@ -1429,10 +1433,10 @@ function handle(s, m) {
         const orig = bucket.msgs.find(x => String(x.id) === String(m.replyTo));
         if (orig) reply = { replyName: orig.name, replyText: String(orig.text || '').slice(0, 80) };
       }
-      const entry = { id: crypto.randomBytes(4).toString('hex'), sid: s.id, name, text, image, audio, ts: now, ...(reply || {}) };
+      const entry = { id: crypto.randomBytes(4).toString('hex'), sid: s.id, name, text, image, audio, sticker, ts: now, ...(reply || {}) };
       bucket.msgs.push(entry);
       if (bucket.msgs.length > 200) bucket.msgs.shift();
-      db.addCommunityMessage(id, s.id, name, text, reply ? m.replyTo : null, reply ? reply.replyName : null, reply ? reply.replyText : null, image, audio);
+      db.addCommunityMessage(id, s.id, name, text, reply ? m.replyTo : null, reply ? reply.replyName : null, reply ? reply.replyText : null, image, audio, sticker);
       for (const memberId of bucket.members) {
         const u = sessions.get(memberId);
         if (u && u.ws && u.community === id) send(u.ws, { type: 'communityMsg', ...entry, mine: u.id === s.id });

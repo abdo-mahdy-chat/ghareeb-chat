@@ -130,6 +130,7 @@ async function migrate() {
   try {
     await pool.query(ddl);
     await pool.query(`alter table communities add column if not exists owner text;`).catch(() => {});
+    await pool.query(`alter table community_messages add column if not exists sticker text;`).catch(() => {});
     await pool.query(`alter table community_messages add column if not exists deleted_for_all boolean default false;
       create table if not exists community_deletes(msg_id text, sid text, primary key(msg_id, sid));`).catch(() => {});
     await pool.query(`create table if not exists session_tokens(
@@ -300,14 +301,14 @@ async function joinCommunity(id, sid) {
 async function leaveCommunity(id, sid) {
   await q('delete from community_members where community=$1 and sid=$2', [id, sid]);
 }
-async function addCommunityMessage(id, sid, username, body, replyTo, replyName, replyText, image, audio) {
-  const r = await q(`insert into community_messages(community, sid, username, body, reply_to, reply_name, reply_text, image, audio)
-                     values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id, created_at`,
-    [id, sid, username, body, replyTo || null, replyName || null, replyText || null, image || null, audio || null]);
+async function addCommunityMessage(id, sid, username, body, replyTo, replyName, replyText, image, audio, sticker) {
+  const r = await q(`insert into community_messages(community, sid, username, body, reply_to, reply_name, reply_text, image, audio, sticker)
+                     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id, created_at`,
+    [id, sid, username, body, replyTo || null, replyName || null, replyText || null, image || null, audio || null, sticker || null]);
   return r ? r.rows[0] : null;
 }
 async function communityMessages(id, limit, viewerSid) {
-  const r = await q(`select m.id, m.sid, m.username, m.body, m.reply_to, m.reply_name, m.reply_text, m.image, m.audio,
+  const r = await q(`select m.id, m.sid, m.username, m.body, m.reply_to, m.reply_name, m.reply_text, m.image, m.audio, m.sticker,
       m.created_at, m.deleted_for_all
     from community_messages m
     where m.community=$1
@@ -315,7 +316,7 @@ async function communityMessages(id, limit, viewerSid) {
     order by m.id desc limit $2`, [id, limit || 50, viewerSid || '']);
   if (!r) return null;
   return r.rows.reverse().map(x => x.deleted_for_all
-    ? { ...x, body: null, image: null, audio: null, reply_name: null, reply_text: null }
+    ? { ...x, body: null, image: null, audio: null, sticker: null, reply_name: null, reply_text: null }
     : x);
 }
 
@@ -325,7 +326,7 @@ async function hideCommunityMessage(msgId, sid) {
 }
 
 async function deleteCommunityMessageForAll(msgId) {
-  const r = await q('update community_messages set deleted_for_all = true, body = null, image = null, audio = null, reply_to = null, reply_name = null, reply_text = null where id = $1', [msgId]);
+  const r = await q('update community_messages set deleted_for_all = true, body = null, image = null, audio = null, sticker = null, reply_to = null, reply_name = null, reply_text = null where id = $1', [msgId]);
   return Boolean(r && r.rowCount);
 }
 

@@ -1284,7 +1284,8 @@ function commMsgEl(x, mine) {
     if (x.text) bodyEl.textContent = x.text;
     if (x.image) { bodyEl.appendChild(imgEl(x.image)); }
     if (x.audio) { bodyEl.appendChild(audioEl(x.audio)); }
-    if (!x.text && !x.image && !x.audio) { bodyEl.textContent = 'رسالة مش متاحة'; bodyEl.style.opacity = '.6'; }
+    if (x.sticker) { bodyEl.appendChild(stickerEl(x.sticker)); }
+    if (!x.text && !x.image && !x.audio && !x.sticker) { bodyEl.textContent = 'رسالة مش متاحة'; bodyEl.style.opacity = '.6'; }
     applyEmojiClass(el);
   }
   const more = document.createElement('button');
@@ -1569,6 +1570,7 @@ if ('serviceWorker' in navigator) {
 
 
 /* ---------- ستيكر وإيموجي كبير ---------- */
+const STICKER_IMGS = ['tamam','khalas','yasaater','maleesh','teslam','bravo','kefaya','ahla','mabrouk','roo2','shokran','ya3ni'];
 const STICKERS = ['😀','😂','🥰','😍','😎','🤔','😴','😡','😭','🤯','😱','🤗','👍','👏','🙏','💪','🔥','❤️','💔','✨','🎉','🎊','☕','🍕','⚽','🎮','🎵','🌹','🌙','☀️','💯','👀','🤝','✌️','🫡','😂😂','🔥🔥'];
 
 function emojiOnlyText(text) {
@@ -1665,3 +1667,40 @@ function commMsgDeleted(m) {
   }
   el.classList.add('msg-deleted');
 }
+
+
+/* ---------- ستيكرات مصرية (ملفات SVG محلية) ---------- */
+function stickerEl(name) {
+  const im = document.createElement('img');
+  im.src = '/stickers/' + encodeURIComponent(name) + '.svg';
+  im.alt = 'ستيكر';
+  im.className = 'sticker-img';
+  im.loading = 'lazy';
+  return im;
+}
+
+function stickerPanel(onPick) {
+  document.querySelectorAll('.sticker-panel').forEach(x => x.remove());
+  const box = document.createElement('div');
+  box.className = 'sticker-panel';
+  STICKER_IMGS.forEach(name => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    const im = document.createElement('img');
+    im.src = '/stickers/' + name + '.svg';
+    im.alt = name;
+    b.appendChild(im);
+    b.onclick = () => { box.remove(); onPick(name); };
+    box.appendChild(b);
+  });
+  document.body.appendChild(box);
+  setTimeout(() => {
+    const close = (ev) => { if (box.contains(ev.target)) return; box.remove(); document.removeEventListener('click', close, true); };
+    document.addEventListener('click', close, true);
+  }, 60);
+}
+
+$('#commStickers') && ($('#commStickers').onclick = () => {
+  if (!currentCommunity) return;
+  stickerPanel(name => wsSend({ type: 'communityMsg', id: currentCommunity, text: '', sticker: name }));
+});

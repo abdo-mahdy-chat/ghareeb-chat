@@ -528,3 +528,16 @@ html, body { max-width: 100%; overflow-x: hidden; }
 #screen-community .composer .btn { flex: 0 0 auto; }
 #screen-community .live-requests, #screen-community .live-tiles { overflow-x: auto; }
 #screen-community .messages { overflow-x: hidden; }
+
+/* ستيكر في الشات + لوحة الستيكرات */
+.sticker-img { width: 132px; height: 132px; display: block; border-radius: 14px; }
+.sticker-panel {
+  position: fixed; inset-inline: 8px; bottom: 78px; z-index: 60;
+  background: #1b1b1f; border: 1px solid #33333a; border-radius: 16px; padding: 10px;
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-height: 48vh; overflow-y: auto;
+  box-shadow: 0 10px 30px rgba(0,0,0,.45);
+}
+body.light .sticker-panel { background: #fff; border-color: #e3e3e8; }
+.sticker-panel button { background: #26262c; border: 0; border-radius: 12px; padding: 4px; cursor: pointer; }
+body.light .sticker-panel button { background: #f2f2f6; }
+.sticker-panel img { width: 100%; display: block; border-radius: 9px; }
