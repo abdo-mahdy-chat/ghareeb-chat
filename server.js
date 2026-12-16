@@ -23,7 +23,7 @@ app.use(async (req, res, next) => {
   try {
     if (req.path === '/api/session') return next();
     const t = (req.body && req.body.token) || (req.query && req.query.token);
-    if (!t || tokens.has(t)) return next();
+    if (!validToken(t) || tokens.has(t)) return next();
     const ua = String(req.headers['user-agent'] || '');
     if (isBotUa(ua)) return next();
     let row = null;
@@ -669,6 +669,10 @@ app.get('/api/session', (req, res) => {
   res.json({ token: s.token, state: stateOf(s) });
 });
 
+function validToken(t) {
+  return typeof t === 'string' && /^[a-f0-9]{16,64}$/i.test(t);
+}
+
 function sidFromToken(req) {
   const cands = [
     (req.body && req.body.token),
@@ -676,7 +680,7 @@ function sidFromToken(req) {
     req.headers['x-ghareeb-token'],
     req.headers['x-ghareeb-session']
   ];
-  for (const c of cands) { if (c && tokens.has(c)) return tokens.get(c); }
+  for (const c of cands) { if (validToken(c) && tokens.has(c)) return tokens.get(c); }
   return null;
 }
 
@@ -1348,9 +1352,10 @@ app.get('/api/profile', async (req, res) => {
   const s = sessions.get(sid);
   const fromDb = await db.getProfile(sid);
   res.set('cache-control', 'no-store');
-  // دمج: الداتابيز أساس، وأي صورة اتحفظت في الجلسة (لو الداتابيز مش متاحة) بتغلب
-  const merged = Object.assign({}, fromDb || {}, (s && s.profile) || {});
-  res.json({ ok: true, profile: Object.keys(merged).length ? merged : null });
+  // الداتابيز هي مصدر الحقيقة. الجلسة بتستخدم بس لو الداتابيز مش راجعة (مش متاحة أو وقعت)
+  const base = fromDb || (s && s.profile) || null;
+  if (fromDb && s) s.profile = Object.assign({}, s.profile || {}, fromDb);
+  res.json({ ok: true, profile: base && Object.keys(base).length ? base : null, source: fromDb ? 'db' : (s && s.profile ? 'session' : 'none') });
 });
 
 app.post('/api/profile', async (req, res) => {
@@ -1371,7 +1376,12 @@ app.post('/api/profile', async (req, res) => {
   const profile = { username, bio, interests, avatar, privacy };
   if (s) s.profile = profile;
   const saved = await db.saveProfile(sid, profile);
-  res.json({ ok: true, profile: saved || profile, persistent: Boolean(saved) });
+  if (!saved) {
+    if (s) s.profile = Object.assign({}, s.profile || {}, profile);
+    return res.status(503).json({ ok: false, error: 'not_saved', text: 'الملف ما اتحفظش في الداتابيز — جرب تاني', profile });
+  }
+  if (s) s.profile = Object.assign({}, s.profile || {}, saved);
+  res.json({ ok: true, profile: saved, persistent: true });
 });
 
 app.get('/api/stats', async (req, res) => {
