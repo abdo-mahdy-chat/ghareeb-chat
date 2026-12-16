@@ -1,17 +1,20 @@
 const puppeteer=require('puppeteer-core');
 const WebSocket=require('ws');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const B='http://127.0.0.1:4085';
+const B='http://127.0.0.1:4094';
 const UA={'user-agent':'Mozilla/5.0 (Linux; Android 13) Chrome/120 Mobile Safari/537.36','content-type':'application/json','x-ghareeb-page':'1','x-ghareeb-test':'1','sec-fetch-mode':'cors','sec-ch-ua':'"Chromium";v="120"'};
 const R=[];
 function rec(name, ok, note){ R.push({name, ok, note: note||''}); console.log((ok?'PASS':'FAIL'), name, note||''); }
+let CSRF='';
 async function api(path, body, method){
-  const r=await fetch(B+path,{method:method||(body?'POST':'GET'),headers:UA,body:body?JSON.stringify(body):undefined});
+  const h=Object.assign({},UA); if(CSRF) h['x-ghareeb-csrf']=CSRF;
+  const r=await fetch(B+path,{method:method||(body?'POST':'GET'),headers:h,body:body?JSON.stringify(body):undefined});
   let j=null; try{ j=await r.json(); }catch(_){}
   return {status:r.status, json:j};
 }
 (async()=>{
-  let t=(await api('/api/session',{})).json.token;
+  let sess=(await api('/api/session',{})).json; let t=sess.token; CSRF=sess.csrf||'';
+  rec('csrf token issued', Boolean(CSRF));
   rec('session', Boolean(t));
   const stats=await api('/api/stats'); rec('stats', stats.status===200 && typeof stats.json.visitors==='number');
   const comms=await api('/api/communities?token='+t); rec('communities list', comms.status===200 && comms.json.communities.length>=4);
@@ -59,12 +62,22 @@ async function api(path, body, method){
   // فلتر السبام
   const spam=await api('/api/posts',{token:t,body:'AAAAAAAAAAAAAAAAAAAAAAAA'});
   rec('moderation spam/caps', spam.status===400 && spam.json.error==='moderated');
+
+  // أمان: CSRF + cross-site
+  const noCsrf=await fetch(B+'/api/posts',{method:'POST',headers:UA,body:JSON.stringify({token:t,body:'بدون csrf'})});
+  rec('csrf blocks unsigned write', noCsrf.status===403);
+  const cross=await fetch(B+'/api/posts',{method:'POST',headers:Object.assign({},UA,{'x-ghareeb-csrf':CSRF,'sec-fetch-site':'cross-site'}),body:JSON.stringify({token:t,body:'cross'})});
+  rec('cross-site write blocked', cross.status===403);
+  const sys=await api('/api/admin/system?password=t'); rec('admin system status', sys.status===200 && typeof sys.json.uptimeSec==='number');
+  const ana=await api('/api/admin/analytics?password=t'); rec('admin analytics', ana.status===200 && Boolean(ana.json.summary));
+  const act=await api('/api/admin/activity?password=t'); rec('admin activity log', act.status===200 && Array.isArray(act.json.moderation));
+  const unauth=await api('/api/admin/system'); rec('admin endpoints require auth', unauth.status===401);
   const how=await fetch(B+'/how',{headers:UA}); rec('page /how', how.status===200);
   const pv=await fetch(B+'/privacy',{headers:UA}); rec('page /privacy', pv.status===200);
   const al=await api('/api/admin/login',{password:'t'}); rec('admin login', al.status===200 && al.json.ok);
   const as=await api('/api/admin/social?password=t'); rec('admin social feed', as.status===200 && Array.isArray(as.json.posts));
   // WebSocket
-  const ws=new WebSocket('ws://127.0.0.1:4085/ws?token='+t,{headers:{'user-agent':UA['user-agent'],'x-ghareeb-test':'1'}});
+  const ws=new WebSocket('ws://127.0.0.1:4094/ws?token='+t,{headers:{'user-agent':UA['user-agent'],'x-ghareeb-test':'1'}});
   const got=await new Promise(res=>{
     const out=[]; const timer=setTimeout(()=>res(out),4000);
     ws.on('open',()=>{ ws.send(JSON.stringify({type:'joinCommunity',id:'general'})); setTimeout(()=>ws.send(JSON.stringify({type:'communityMsg',id:'general',text:'رسالة ويب سوكيت'})),500); });

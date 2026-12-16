@@ -460,3 +460,93 @@ document.getElementById('evCreate') && document.getElementById('evCreate').addEv
 
 setTimeout(() => { adminSocial(); adminTickets(); }, 1500);
 setInterval(() => { adminSocial(); adminTickets(); }, 60000);
+
+
+/* ================= حالة النظام والتحليلات والسجل ================= */
+function adminPw() { return encodeURIComponent(localStorage.getItem('gh_admin_pw') || ''); }
+
+async function adminSystem() {
+  try {
+    const d = await (await fetch('/api/admin/system?password=' + adminPw())).json();
+    const box = document.getElementById('sysStatus');
+    if (!box || !d.ok) return;
+    box.innerHTML = '';
+    const rows = [
+      ['الحالة', d.dbReady ? 'قاعدة البيانات متصلة' : 'ذاكرة فقط'],
+      ['مدة التشغيل', Math.floor(d.uptimeSec / 60) + ' دقيقة'],
+      ['ذاكرة السيرفر', d.rssMB + ' MB'],
+      ['جلسات', d.sessions + ' · متصل ' + d.online],
+      ['WebSocket', d.wsClients],
+      ['غرف شغالة', d.rooms],
+      ['Node', d.node]
+    ];
+    rows.forEach(([k, v]) => {
+      const el = document.createElement('div');
+      el.className = 'post-row';
+      el.innerHTML = '<div class="txt"></div><div class="meta"></div>';
+      el.querySelector('.txt').textContent = k;
+      el.querySelector('.meta').textContent = v;
+      box.appendChild(el);
+    });
+  } catch (_) {}
+}
+
+async function adminAnalytics() {
+  try {
+    const d = await (await fetch('/api/admin/analytics?password=' + adminPw())).json();
+    const box = document.getElementById('analytics');
+    if (!box || !d.ok) return;
+    box.innerHTML = '';
+    const s = d.summary || {};
+    const cards = [
+      ['منشورات', s.posts], ['تعليقات', s.comments], ['أعضاء نشطين', s.users],
+      ['إشعارات', s.notifications], ['محتوى مرفوض', s.moderated], ['تذاكر مفتوحة', s.tickets], ['فعاليات', s.events]
+    ];
+    cards.forEach(([k, v]) => {
+      const el = document.createElement('div');
+      el.className = 'post-row';
+      el.innerHTML = '<div class="txt"></div><div class="meta"></div>';
+      el.querySelector('.txt').textContent = k;
+      el.querySelector('.meta').textContent = String(v == null ? 0 : v);
+      box.appendChild(el);
+    });
+    const daily = s.daily || [];
+    if (daily.length) {
+      const line = daily.map(x => x.d.slice(5) + ': ' + x.n).join('  ·  ');
+      const el = document.createElement('div');
+      el.className = 'post-row';
+      el.innerHTML = '<div class="txt">منشورات آخر ٧ أيام</div><div class="meta"></div>';
+      el.querySelector('.meta').textContent = line;
+      box.appendChild(el);
+    }
+  } catch (_) {}
+}
+
+async function adminActivity() {
+  try {
+    const d = await (await fetch('/api/admin/activity?password=' + adminPw())).json();
+    const box = document.getElementById('activityLog');
+    if (!box || !d.ok) return;
+    box.innerHTML = '';
+    (d.moderation || []).forEach(m => {
+      const el = document.createElement('div');
+      el.className = 'tk-row';
+      el.innerHTML = '<div class="txt"></div><div class="meta"></div>';
+      el.querySelector('.txt').textContent = '🚫 ' + (m.kind || '') + ': ' + (m.body || '').slice(0, 60);
+      el.querySelector('.meta').textContent = (m.matched || '') + (m.created_at ? ' · ' + new Date(m.created_at).toLocaleString('ar-EG') : '');
+      box.appendChild(el);
+    });
+    (d.reports || []).forEach(r => {
+      const el = document.createElement('div');
+      el.className = 'tk-row';
+      el.innerHTML = '<div class="txt"></div><div class="meta"></div>';
+      el.querySelector('.txt').textContent = '⚠ بلاغ: ' + (r.reason || '');
+      el.querySelector('.meta').textContent = new Date(r.at || Date.now()).toLocaleString('ar-EG');
+      box.appendChild(el);
+    });
+    if (!box.children.length) box.innerHTML = '<p class="muted">مفيش نشاط مسجّل.</p>';
+  } catch (_) {}
+}
+
+setTimeout(() => { adminSystem(); adminAnalytics(); adminActivity(); }, 1800);
+setInterval(() => { adminSystem(); adminAnalytics(); adminActivity(); }, 60000);

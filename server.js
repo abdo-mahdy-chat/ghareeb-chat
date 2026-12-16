@@ -69,6 +69,70 @@ app.use((req, res, next) => {
   next();
 });
 
+/* ================= تقوية الأمان ================= */
+/* 1) ترويسات أمان إضافية */
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(self), camera=(self)');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  next();
+});
+
+/* 2) حماية CSRF: نرفض أي طلب كتابة جاي من موقع تاني */
+app.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  const site = req.headers['sec-fetch-site'];
+  if (site && site !== 'same-origin' && site !== 'none') {
+    return res.status(403).json({ ok: false, error: 'cross_site_blocked' });
+  }
+  const origin = req.headers.origin;
+  if (origin) {
+    try {
+      const host = new URL(origin).host;
+      if (host !== req.headers.host) return res.status(403).json({ ok: false, error: 'bad_origin' });
+    } catch (_) { return res.status(403).json({ ok: false, error: 'bad_origin' }); }
+  }
+  next();
+});
+
+/* 3) توكن CSRF لكل جلسة (double submit) — بيتطلب في كل طلب كتابة بياخد token */
+const csrfTokens = new Map();   // sid -> token
+function csrfFor(sid) {
+  if (!csrfTokens.has(sid)) csrfTokens.set(sid, crypto.randomBytes(16).toString('hex'));
+  return csrfTokens.get(sid);
+}
+app.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD') return next();
+  if (req.path === '/api/session' || req.path.startsWith('/api/admin') || req.path === '/api/upload') return next();
+  const sid = sidFromToken(req);
+  if (!sid) return next();          // الراوت نفسه بيرد 401
+  const sent = req.headers['x-ghareeb-csrf'] || (req.body && req.body.csrf);
+  const want = csrfFor(sid);
+  if (!sent || sent !== want) return res.status(403).json({ ok: false, error: 'bad_csrf' });
+  next();
+});
+
+/* 4) حد طلبات لكل مسار (مفتاح: sid أو ip) */
+const routeHits = new Map();
+function rateLimit(name, max, windowMs) {
+  return (req, res, next) => {
+    const sid = sidFromToken(req);
+    const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || 'x';
+    const key = name + ':' + (sid || ip);
+    const now = Date.now();
+    const rec = routeHits.get(key);
+    if (!rec || now - rec.t > windowMs) { routeHits.set(key, { t: now, n: 1 }); return next(); }
+    rec.n += 1;
+    if (rec.n > max) return res.status(429).json({ ok: false, error: 'too_many_requests' });
+    next();
+  };
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of routeHits) if (now - v.t > 10 * 60 * 1000) routeHits.delete(k);
+}, 60 * 1000).unref?.();
+
 /* ---------- حد بسيط لعدد الطلبات ---------- */
 const rlHits = new Map();
 app.use('/api', (req, res, next) => {
@@ -594,7 +658,7 @@ app.post('/api/session', (req, res) => {
       });
     }
   }
-  res.json({ token: s.token, state: stateOf(s) });
+  res.json({ token: s.token, csrf: csrfFor(s.id), state: stateOf(s) });
 });
 
 app.get('/api/session', (req, res) => {
@@ -698,7 +762,7 @@ app.get('/api/communities', async (req, res) => {
   res.json({ ok: true, persistent: false, communities: seedRows });
 });
 
-app.post('/api/communities/:id/request', async (req, res) => {
+app.post('/api/communities/:id/request', rateLimit('commjoin', 20, 600000), async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
   const id = String(req.params.id || '');
@@ -746,7 +810,7 @@ app.post('/api/communities/join', async (req, res) => {
   res.json({ ok: true, members: members == null ? bucket.members.size : Number(members) });
 });
 
-app.post('/api/communities/create', async (req, res) => {
+app.post('/api/communities/create', rateLimit('commcreate', 5, 3600000), async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
   const name = String((req.body && req.body.name) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -798,18 +862,15 @@ app.get('/api/posts', async (req, res) => {
   res.json({ ok: true, posts: rows });
 });
 
-app.post('/api/posts', async (req, res) => {
+app.post('/api/posts', rateLimit('post', 10, 60000), async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
   const body = String((req.body && req.body.body) || '').trim().slice(0, 2000);
   const image = (req.body && req.body.image) ? String(req.body.image).slice(0, 64) : null;
   const community = (req.body && req.body.community) ? String(req.body.community).slice(0, 40) : null;
   if (!body && !image) return res.status(400).json({ ok: false, error: 'empty' });
-  const bad = moderate(body);
-  if (bad) {
-    await db.logModeration(sid, 'blocked_post', body, bad);
-    return res.status(400).json({ ok: false, error: 'moderated' });
-  }
+  const bad = await checkContent(body, sid, 'post');
+  if (bad) return res.status(400).json({ ok: false, error: 'moderated' });
   const row = await db.createPost(sid, body, image, community);
   if (!row) return res.status(500).json({ ok: false, error: 'db' });
   const pts = await db.addPoints(sid, 10, 'post');
@@ -817,7 +878,7 @@ app.post('/api/posts', async (req, res) => {
   res.json({ ok: true, post: row, points: pts });
 });
 
-app.post('/api/posts/:id/like', async (req, res) => {
+app.post('/api/posts/:id/like', rateLimit('like', 60, 60000), async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
   const id = Number(req.params.id);
@@ -830,7 +891,7 @@ app.post('/api/posts/:id/like', async (req, res) => {
   res.json({ ok: true, liked: r.liked });
 });
 
-app.post('/api/posts/:id/save', async (req, res) => {
+app.post('/api/posts/:id/save', rateLimit('save', 60, 60000), async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
   const r = await db.toggleSave(Number(req.params.id), sid);
@@ -843,13 +904,13 @@ app.get('/api/posts/:id/comments', async (req, res) => {
   res.json({ ok: true, comments: rows || [] });
 });
 
-app.post('/api/posts/:id/comments', async (req, res) => {
+app.post('/api/posts/:id/comments', rateLimit('comment', 20, 60000), async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
   const body = String((req.body && req.body.body) || '').trim().slice(0, 600);
   if (!body) return res.status(400).json({ ok: false, error: 'empty' });
-  const bad = moderate(body);
-  if (bad) { await db.logModeration(sid, 'blocked_comment', body, bad); return res.status(400).json({ ok: false, error: 'moderated' }); }
+  const bad = await checkContent(body, sid, 'comment');
+  if (bad) return res.status(400).json({ ok: false, error: 'moderated' });
   const r = await db.addComment(Number(req.params.id), sid, body);
   if (r.owner && r.owner !== sid) {
     await db.addNotification(r.owner, 'comment', 'حد علّق على منشورك', '/', sid);
@@ -915,7 +976,7 @@ app.get('/api/events', async (req, res) => {
   res.json({ ok: true, events: (await db.listEvents(20)) || [] });
 });
 
-app.post('/api/events', async (req, res) => {
+app.post('/api/events', rateLimit('eventcreate', 10, 3600000), async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
   const title = String((req.body && req.body.title) || '').trim().slice(0, 120);
@@ -924,7 +985,7 @@ app.post('/api/events', async (req, res) => {
   res.json({ ok: Boolean(row), event: row });
 });
 
-app.post('/api/events/:id/join', async (req, res) => {
+app.post('/api/events/:id/join', rateLimit('eventjoin', 30, 600000), async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
   const r = await db.toggleEventMember(Number(req.params.id), sid);
@@ -953,6 +1014,65 @@ app.post('/api/admin/event-create', requireAdmin, async (req, res) => {
   res.json({ ok: Boolean(row), event: row });
 });
 
+/* ================= موديل مراقبة المحتوى (اختياري) ================= */
+/* الفلتر المحلي بيشتغل دايمًا. لو فيه OPENAI_API_KEY في البيئة، الرسالة اللي عدّت
+   الفلتر المحلي بتتبعت لـOpenAI Moderation (مجاني) للتأكد. لو أي حاجة فشلت → بنسيبها تعدي (fail open). */
+const AI_MOD = {
+  key: process.env.OPENAI_API_KEY || '',
+  url: 'https://api.openai.com/v1/moderations',
+  model: process.env.OPENAI_MODERATION_MODEL || 'omni-moderation-latest',
+  timeoutMs: Number(process.env.OPENAI_MODERATION_TIMEOUT_MS || 1500),
+  cache: new Map()   // hash -> { flagged, categories, at }
+};
+
+function aiModerationEnabled() { return Boolean(AI_MOD.key); }
+
+async function aiModerate(text) {
+  const t = String(text || '').trim();
+  if (!aiModerationEnabled() || t.length < 3) return null;
+  const key = crypto.createHash('sha256').update(t).digest('hex').slice(0, 32);
+  const hit = AI_MOD.cache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), AI_MOD.timeoutMs);
+  try {
+    const r = await fetch(AI_MOD.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + AI_MOD.key },
+      body: JSON.stringify({ model: AI_MOD.model, input: t.slice(0, 2000) }),
+      signal: ctrl.signal
+    });
+    clearTimeout(timer);
+    if (!r.ok) return null;                 // fail open
+    const d = await r.json();
+    const res = d && d.results && d.results[0];
+    if (!res) return null;
+    const categories = Object.keys(res.categories || {}).filter(k => res.categories[k]);
+    const out = { flagged: Boolean(res.flagged), categories, at: Date.now() };
+    AI_MOD.cache.set(key, out);
+    if (AI_MOD.cache.size > 500) AI_MOD.cache.delete(AI_MOD.cache.keys().next().value);
+    return out;
+  } catch (_) {
+    clearTimeout(timer);
+    return null;                            // fail open على أي خطأ/تايم أوت
+  }
+}
+
+/* بيرجع سبب الرفض أو null. المحلي الأول، وبعدين الموديل لو متاح. */
+async function checkContent(text, sid, kind) {
+  const local = moderate(text);
+  if (local) {
+    await db.logModeration(sid, 'blocked_' + kind, text, 'local:' + local);
+    return 'moderated';
+  }
+  const ai = await aiModerate(text);
+  if (ai && ai.flagged) {
+    await db.logModeration(sid, 'blocked_' + kind, '', 'ai:' + ai.categories.slice(0, 4).join('|'));
+    return 'moderated';
+  }
+  return null;
+}
+
 /* ================= مركز المساعدة ================= */
 app.get('/api/help/tickets', async (req, res) => {
   const sid = sidFromToken(req);
@@ -960,7 +1080,7 @@ app.get('/api/help/tickets', async (req, res) => {
   res.json({ ok: true, tickets: (await db.listTickets(sid)) || [] });
 });
 
-app.post('/api/help/tickets', async (req, res) => {
+app.post('/api/help/tickets', rateLimit('ticket', 5, 3600000), async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
   const subject = String((req.body && req.body.subject) || '').trim().slice(0, 200);
@@ -968,6 +1088,40 @@ app.post('/api/help/tickets', async (req, res) => {
   if (subject.length < 3 || body.length < 5) return res.status(400).json({ ok: false, error: 'bad_ticket' });
   const row = await db.createTicket(sid, subject, body);
   res.json({ ok: Boolean(row), ticket: row });
+});
+
+app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
+  try {
+    const t = await db.totals();
+    const summary = await db.analyticsSummary();
+    res.json({ ok: true, summary, totals: t || { visitors: counters.visitors, matches: counters.matches, messages: counters.messages } });
+  } catch (e) { console.log('[analytics]', e.message); res.status(500).json({ ok: false, error: 'analytics' }); }
+});
+
+app.get('/api/admin/activity', requireAdmin, async (req, res) => {
+  try {
+    const mods = (await db.moderationLog(50)) || [];
+    const recentReports = reports.slice(-50).reverse();
+    res.json({ ok: true, moderation: mods, reports: recentReports });
+  } catch (e) { console.log('[activity]', e.message); res.status(500).json({ ok: false, error: 'activity' }); }
+});
+
+app.get('/api/admin/system', requireAdmin, async (req, res) => {
+  const mem = process.memoryUsage();
+  res.json({
+    ok: true,
+    uptimeSec: Math.round(process.uptime()),
+    rssMB: Math.round(mem.rss / 1048576),
+    heapMB: Math.round(mem.heapUsed / 1048576),
+    node: process.version,
+    dbReady: db.isReady(),
+    aiModeration: aiModerationEnabled(),
+    sessions: sessions.size,
+    online: [...sessions.values()].filter(x => x.ws).length,
+    queue: queue.length,
+    rooms: rooms.size,
+    wsClients: wss ? wss.clients.size : 0
+  });
 });
 
 app.get('/api/admin/tickets', requireAdmin, async (req, res) => {
@@ -985,7 +1139,7 @@ app.get('/api/invites/me', async (req, res) => {
 });
 
 /* ================= غلاف المجتمع ================= */
-app.post('/api/communities/:id/cover', async (req, res) => {
+app.post('/api/communities/:id/cover', rateLimit('cover', 10, 3600000), async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
   const id = String(req.params.id || '');
@@ -1035,7 +1189,7 @@ app.post('/api/report', async (req, res) => {
 });
 
 /* ---------------- الصور ---------------- */
-app.post('/api/upload', async (req, res) => {
+app.post('/api/upload', rateLimit('upload', 30, 60000), async (req, res) => {
   const sid = sidFromToken(req);
   if (!sid) return res.status(401).json({ ok: false, error: 'no_session' });
   const dataUrl = String((req.body && req.body.dataUrl) || '');

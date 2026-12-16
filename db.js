@@ -740,6 +740,28 @@ async function searchAll(term, limit) {
   };
 }
 
+async function analyticsSummary() {
+  if (!ok) return { posts: mem.posts.length, comments: mem.comments.length, users: new Set(mem.posts.map(p => p.sid)).size, notifications: mem.notifs.length, moderated: mem.moderation.length, daily: [] };
+  const one = async (sql) => { const r = await q(sql); return r && r.rows[0] ? Number(Object.values(r.rows[0])[0]) : 0; };
+  return {
+    posts: await one('select count(*) from posts where coalesce(deleted,false)=false'),
+    comments: await one('select count(*) from post_comments'),
+    users: await one('select count(distinct sid) from posts'),
+    notifications: await one('select count(*) from notifications'),
+    moderated: await one('select count(*) from moderation_log'),
+    tickets: await one("select count(*) from help_tickets where status='open'"),
+    events: await one('select count(*) from events'),
+    daily: (await q(`select to_char(created_at,'YYYY-MM-DD') as d, count(*)::int as n from posts
+      where created_at > now() - interval '7 days' group by 1 order by 1`)).rows || []
+  };
+}
+
+async function moderationLog(limit) {
+  if (!ok) return mem.moderation.slice(-50).reverse();
+  const r = await q('select sid, kind, body, matched, created_at from moderation_log order by created_at desc limit $1', [limit || 50]);
+  return r ? r.rows : null;
+}
+
 async function logModeration(sid, kind, body, matched) {
   if (!ok) { mem.moderation.push({ sid, kind, body, matched, at: Date.now() }); return true; }
   return q('insert into moderation_log(sid, kind, body, matched) values ($1,$2,$3,$4)',
@@ -791,6 +813,6 @@ async function createTicket(sid, subject, body) {
   return r ? r.rows[0] : null;
 }
 
-module.exports = { listTickets, allTickets, inviteStats, ensureInvite, bumpInvite, setCommunityCover, createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
+module.exports = { analyticsSummary, moderationLog, listTickets, allTickets, inviteStats, ensureInvite, bumpInvite, setCommunityCover, createPost, listPosts, deletePost, toggleLike, addComment, listComments, toggleSave, addNotification, listNotifications, unreadCount, markNotifications, deleteNotification, addPoints, totalPoints, leaderboard, userBadges, grantBadges, createEvent, listEvents, toggleEventMember, searchAll, logModeration, createTicket, saveSessionToken, getSessionByToken, addBlock, listBlocks, addReport, saveMedia, getMedia, dmAdd, dmList, dmHistory, dmMarkRead, dmHide, setVoiceHost, getVoiceHost, clearVoiceHost, getSetting, setSetting, savePushSub, listPushSubs, removePushSub, init, totals, trackVisitor, trackMatch, trackMessage, trackReport, trackBan, trackUnban, getProfile, saveProfile,
   listCommunities, createCommunity, communityExists, requestJoin, listRequests, approveRequest, communityInfo, joinCommunity, leaveCommunity, addCommunityMessage, communityMessages,
   recentCommunityMessages, deleteCommunityMessage, hideCommunityMessage, deleteCommunityMessageForAll, isReady: () => ok };

@@ -21,6 +21,9 @@ node server.js
 - `PORT` — البورت (Render بيحدده تلقائيًا).
 - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` — إشعارات الويب Push (اختياري).
 - `TOOL_IPS` — عناوين IP مستبعدة من إنشاء الجلسات (افتراضي 9.236.83.254).
+- `OPENAI_API_KEY` — (اختياري) بيفعّل موديل مراقبة المحتوى. لو مش موجود، الفلتر المحلي لوحده بيشتغل.
+- `OPENAI_MODERATION_MODEL` — افتراضي `omni-moderation-latest`.
+- `OPENAI_MODERATION_TIMEOUT_MS` — افتراضي 1500ms، وبعدها الرسالة بتعدي (fail open).
 
 ## النشر على Render (بعد موافقة عبده فقط)
 1. اعمل Merge لفرع dev على main (أو Deploy من فرع dev مؤقتًا).

@@ -4,6 +4,20 @@ const $ = sel => document.querySelector(sel);
 const $$ = sel => [...document.querySelectorAll(sel)];
 
 let token = localStorage.getItem('rc_token') || null;
+let csrf = localStorage.getItem('rc_csrf') || '';
+
+/* كل طلبات الكتابة بتبعت توكن CSRF تلقائيًا */
+(function () {
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = function (url, opts) {
+    const o = Object.assign({}, opts || {});
+    const method = String(o.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD' && csrf) {
+      o.headers = Object.assign({}, o.headers || {}, { 'x-ghareeb-csrf': csrf });
+    }
+    return nativeFetch(url, o);
+  };
+})();
 let ws = null;
 let state = null;
 let mySid = null;   // معرّف جلستي على السيرفر
@@ -309,6 +323,7 @@ async function boot() {
   const data = await res.json();
   token = data.token;
   localStorage.setItem('rc_token', token);
+  if (data.csrf) { csrf = data.csrf; localStorage.setItem('rc_csrf', csrf); }
   state = data.state;
   setTimeout(() => { try { loadChats(); } catch (_) {} }, 300);
   if (state.gender) localStorage.setItem('rc_gender', state.gender);
